@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds out/betterps5.elf, out/betterps5-test.elf (for people on other firmwares, see docs/testing.md) and out/crash-test.elf. Needs .tools (see .tools/env.sh) and
+# Builds out/betterps5.elf, out/firmware-test.elf (for people on other firmwares, see docs/testing.md) and out/crash-test.elf. Needs .tools (see .tools/env.sh) and
 # third_party/nexHEN, a checkout of nexHEN's nightly b9a7299 with its submodules.
 # The store looks at LIST_URL for a newer list (store/update_list.py signs it), and at UPDATE_URL for the signed note of a
 # newer BetterPS5 (store/release.py makes it). Both are our own GitHub page. Set to nothing (LIST_URL= ), it doesn't look.
@@ -72,7 +72,7 @@ xz --stdout --check=crc32 --x86 --lzma2=preset=9e,dict=4MiB "$here/out/store.elf
 objcopy -I binary -O elf64-x86-64 -B i386:x86-64 store_xz store_xz.o
 parts="miniz.o tweetnacl.o kstuff_xz.o kstuff13_xz.o shadowmount_xz.o store_xz.o shellui_elf.o icon_png.o logo_png.o shade_png.o $(echo light_*_png.o) beam_png.o xz_crc32.o xz_dec_stream.o xz_dec_lzma2.o xz_dec_bcj.o -lpthread"
 link starter/main.cpp betterps5.elf $parts & a=$!
-link starter/tester.cpp betterps5-test.elf $parts -Wno-unused-function & c=$!
+link starter/tester.cpp firmware-test.elf $parts -Wno-unused-function & c=$!
 link starter/crash_test.cpp crash-test.elf & b=$!
 wait $a; wait $b; wait $c
 cd "$here"

@@ -1,6 +1,6 @@
 # Testing BetterPS5 on another firmware
 
-For people on 8.00 to 14.42 who want to help. `betterps5-test.elf` checks whether BetterPS5 works on your PS5 and writes a report.
+For people on 8.00 to 14.42 who want to help. `firmware-test.elf` checks whether BetterPS5 works on your PS5 and writes a report.
 
 **On 4.03 to 7.61** the test only looks. It reads Sony's menu files, starts nothing, changes nothing in the menu and is done in under a minute. BetterPS5 doesn't work there yet, and your report shows what is missing. You only need steps 1 and 5 below.
 
@@ -21,7 +21,7 @@ You run it at your own risk. The test deletes no games, saves or settings, but:
 
 ## The test, about 7 minutes
 
-1. Load `betterps5-test.elf`.
+1. Load `firmware-test.elf`.
 2. It looks first whether everything we need is in your menu, and writes down what is missing.
 3. Then it starts kstuff and ShadowMountPlus if they aren't running, and our store helper, and then adds BetterPS5 to the menu, once.
 4. Messages on the screen ask you to do four things. Do them, and note what looks wrong.

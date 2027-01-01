@@ -91,7 +91,7 @@ This needs Linux and some setup.
    export PS5_PAYLOAD_SDK=/path/to/the/sdk
    ```
 
-5. Run `./build.sh`. It downloads the other parts, checks them, runs the tests and makes `out/betterps5.elf`, and the test file `out/betterps5-test.elf`.
+5. Run `./build.sh`. It downloads the other parts, checks them, runs the tests and makes `out/betterps5.elf`, and the test file `out/firmware-test.elf`.
 
 `build.sh` undoes any changes you made inside `third_party/nexHEN/source`.
 
