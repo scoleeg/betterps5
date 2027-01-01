@@ -1,0 +1,992 @@
+diff --git a/source/common/headers/globals.h b/source/common/headers/globals.h
+index 60a4758..2245fd9 100644
+--- a/source/common/headers/globals.h
++++ b/source/common/headers/globals.h
+@@ -20,7 +20,7 @@ along with this program; see the file COPYING. If not, see
+ 
+ #include <sys/stat.h>
+ 
+-#define NAME "nexHEN"
++#define NAME "BetterPS5"
+ 
+ #ifdef __ORBIS__
+ 
+@@ -61,7 +61,7 @@ along with this program; see the file COPYING. If not, see
+ 
+ #endif
+ 
+-#define TOOLBOX_TITLE "★ " NAME_SYM " Toolbox"
++#define TOOLBOX_TITLE "★ BetterPS5 Options"
+ 
+ #define RPC_SERVER_PORT 8000
+ 
+@@ -123,9 +123,12 @@ static inline void hen_tmp_prepare() {
+ #define RNPS_DUMP_DIR "/data/rnps_dumps/"
+ 
+ #define HOME_FOLDERS_FILE HEN_DIRECTORY "folders.json"
++#define FPS_FILE HEN_DIRECTORY "fps" // there while the frame rate is shown, see store/care.h
++#define TABS_FILE HEN_DIRECTORY "tabs.json" // {"PPSA99361": "games"}
++#define RESTART_FILE SYS_TMP "restart_menu" // asks the starter to close the menu, so it starts fresh
+ 
+-#define HOMEUI_NAV_ICON_DIR "/system_ex/vsh_asset/"
+-#define HOMEUI_NAV_ICON_FILE NAME "ic.png"
++#define HOMEUI_NAV_ICON_DIR ASSETS_DIR
++#define HOMEUI_NAV_ICON_FILE "i.png"
+ #define HOMEUI_NAV_ICON HOMEUI_NAV_ICON_DIR HOMEUI_NAV_ICON_FILE
+ #define HOMEUI_NAV_ITEM_ICON_1 "h1.png"
+ #define HOMEUI_NAV_ITEM_ICON_2 "h2.png"
+diff --git a/source/common/source/log.cpp b/source/common/source/log.cpp
+index edfb02b..a7f4a4e 100644
+--- a/source/common/source/log.cpp
++++ b/source/common/source/log.cpp
+@@ -80,7 +80,7 @@ void hen_log(log_level level, const char *format, ...) {
+ 
+   level = hen_log_clamp(level);
+ 
+-  if (level == DEBUG && !debug_logs_on()) {
++  if (false && !debug_logs_on()) {
+     errno = saved;
+     return;
+   }
+@@ -307,7 +307,8 @@ static void store_line(log_level level, const char *line, size_t size) {
+   fwrite(line, 1, size, log_stream);
+   fflush(log_stream);
+ 
+-  if (level != INFO && level != PASS)
++  // After a console crash, only what was forced onto the disk is left. The menu writes too much for that.
++  if ((level != INFO && level != PASS) || log_name != "shellui")
+     fsync(fileno(log_stream));
+ }
+ 
+diff --git a/source/common/source/system.cpp b/source/common/source/system.cpp
+index e5572a6..e8cedba 100644
+--- a/source/common/source/system.cpp
++++ b/source/common/source/system.cpp
+@@ -762,10 +762,9 @@ int notify(const char *format, ...) {
+   raw["priority"] = 100;
+ 
+   view["icon"] = {{"type", "Url"},
+-                  {"parameters", {{"url", ICONS_DIR "logo.png"}}}};
++                  {"parameters", {{"url", ASSETS_DIR "logo.png"}}}};
+   view["message"]["body"] = message;
+-  view["subMessage"]["body"] =
+-      std::string(NAME_SYM " ") + version_name + " by ItsJokerZz";
++  view["subMessage"]["body"] = NAME; // nexHEN and its author are under About BetterPS5
+ 
+   if (action_uri) {
+     json &action = view["actions"].emplace_back();
+diff --git a/source/shellui/Makefile b/source/shellui/Makefile
+index d19f7eb..8b0305a 100644
+--- a/source/shellui/Makefile
++++ b/source/shellui/Makefile
+@@ -48,7 +48,7 @@ COMMONLIBINC := $(DEPS_INC)
+ 
+ INCFLAGS  := $(addprefix -I,$(SHAREDHEADERS)) -I$(SHAREDINC) $(addprefix -I,$(COMMONLIBINC))
+ 
+-BASEFLAGS := -fPIC -Oz $(if $(DEBUG),-g) -Wall -Werror -mstackrealign -ffunction-sections -fdata-sections $(INCFLAGS) -MMD -MP
++BASEFLAGS := -fPIC -Oz $(if $(DEBUG),-g) -Wall -Werror -Wno-unused-function -mstackrealign -ffunction-sections -fdata-sections $(INCFLAGS) -MMD -MP
+ 
+ CFLAGS    := $(BASEFLAGS) -std=gnu11 -ffreestanding -fno-builtin
+ CXXFLAGS  := $(BASEFLAGS) -std=c++2b -fno-exceptions -fno-rtti -fno-threadsafe-statics
+@@ -134,7 +134,7 @@ UIREVLINE := \#define NEXHEN_PATCH_REV "$(UIREV)"
+ 
+ INCFLAGS  := $(addprefix -I,$(SHAREDHEADERS)) -I$(SHAREDINC) -I$(GENERATED) $(addprefix -I,$(COMMONLIBINC))
+ 
+-BASEFLAGS := -Oz $(if $(DEBUG),-g) -Wall -Werror -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti $(INCFLAGS) -MMD -MP
++BASEFLAGS := -Oz $(if $(DEBUG),-g) -Wall -Werror -Wno-unused-function -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti $(INCFLAGS) -MMD -MP
+ 
+ CFLAGS    := $(BASEFLAGS) -std=c11
+ CXXFLAGS  := $(BASEFLAGS) -std=c++2b
+diff --git a/source/shellui/features/source/overlay.cpp b/source/shellui/features/source/overlay.cpp
+index 562139f..c3ff09a 100644
+--- a/source/shellui/features/source/overlay.cpp
++++ b/source/shellui/features/source/overlay.cpp
+@@ -209,6 +209,10 @@ MonoObject *scene_root(const char *path) {
+   return Get_Property<MonoObject *>(klass, scene.get(), "RootWidget");
+ }
+ 
++#ifdef __PROSPERO__
++static uint64_t counter_wanted; // what to show, 0 for nothing
++#endif
++
+ OverlaySettings overlay_settings() {
+   OverlaySettings settings{};
+ 
+@@ -222,31 +226,17 @@ OverlaySettings overlay_settings() {
+   settings.text_size = shellui_number_value(SHELLUI_NUMBER_TEXT_SIZE);
+ #endif
+ #ifdef __PROSPERO__
+-  config_map values = read_config();
++  // Top right, and only while the switch in our Settings is on and an app is open.
++  settings.options = __atomic_load_n(&counter_wanted, __ATOMIC_RELAXED);
+ 
+-  for (const ShellUISetting &setting : shellui_settings)
+-    if (config_flag(values, setting.key))
+-      settings.options |= setting.bit;
++  // White on see-through black: the label, the number, then the box behind them.
++  static constexpr unsigned colors[SHELLUI_COLOR_COUNT] = {
++      255, 255, 255, 255, 255, 255, 0, 0, 0, 55};
+ 
+-  for (unsigned i = 0; i < SHELLUI_COLOR_COUNT; i++) {
+-    int maximum = (int)shellui_integer_settings[i].maximum;
+-    int value = config_number(values, shellui_integer_settings[i].key,
+-                              (int)shellui_integer_default(i));
+-
+-    settings.colors[i] = value < 0 ? 0 : value > maximum ? maximum : value;
+-  }
++  memcpy(settings.colors, colors, sizeof(colors));
+ 
+-  auto number = [&](unsigned index) {
+-    const ShellUINumber &entry = shellui_numbers[index];
+-    const int fallback = config_default_number(entry.key);
+-    int value = config_number(values, entry.key, fallback);
+-
+-    return value < 0 || (unsigned)value > entry.maximum ? (unsigned)fallback
+-                                                        : (unsigned)value;
+-  };
+-
+-  settings.order = number(SHELLUI_NUMBER_ORDER);
+-  settings.text_size = number(SHELLUI_NUMBER_TEXT_SIZE);
++  settings.order = config_default_number(shellui_numbers[SHELLUI_NUMBER_ORDER].key);
++  settings.text_size = 2; // the biggest, for a TV
+ #endif
+ 
+   return settings;
+@@ -862,13 +852,20 @@ void sample_overlay(time_t now) {
+       fps_sum += fps;
+       ++fps_count;
+ 
+-      if (!fps_low || fps < fps_low)
+-        fps_low = fps;
++      // The lowest of the last minute. Since the start it would stay at the worst moment of a loading screen.
++      static float minute[60];
++
++      minute[(fps_count - 1) % 60] = fps;
++      fps_low = fps;
++
++      for (unsigned i = 0; i < 60 && i < fps_count; ++i)
++        if (minute[i] < fps_low)
++          fps_low = minute[i];
+     }
+ 
+     if (options & SHELLUI_OPTION_FPS) {
+       if (read)
+-        snprintf(next.value[kFps], kReadingSize, has_native ? "%.1f" : "%.2f",
++        snprintf(next.value[kFps], kReadingSize, "%.0f",
+                  fps);
+       else
+         snprintf(next.value[kFps], kReadingSize, "%s", fps_placeholder());
+@@ -883,7 +880,7 @@ void sample_overlay(time_t now) {
+       snprintf(next.value[kFrameTime], kReadingSize, "%.1f ms", 1000.0f / fps);
+ 
+     if (fps_count && (options & SHELLUI_OPTION_FPS_MIN))
+-      snprintf(next.value[kFpsMin], kReadingSize, "%.1f", fps_low);
++      snprintf(next.value[kFpsMin], kReadingSize, "%.0f", fps_low);
+ 
+     if (fps_count && (options & SHELLUI_OPTION_FPS_AVERAGE))
+       snprintf(next.value[kFpsAverage], kReadingSize, "%.1f",
+@@ -1218,8 +1215,7 @@ void update_game_overlay() {
+   }
+ 
+   if (MonoObject *accent = handle_target(game_accent)) {
+-    Set_Property(panel_class(), accent, "Visible",
+-                 count != 0 && (options & SHELLUI_OPTION_BACKGROUND) != 0);
++    Set_Property(panel_class(), accent, "Visible", false);
+     place(panel_class(), game_accent, inset_x + x - kPanelPad,
+           inset_y + y - kPanelPad);
+     Set_Property(panel_class(), accent, "Width", kAccentWidth);
+@@ -1233,8 +1229,27 @@ void *overlay_thread(void *) {
+   while (true) {
+     timespec now{};
+ 
+-    clock_gettime(CLOCK_MONOTONIC, &now);
+-    sample_overlay(now.tv_sec);
++    uint64_t wanted = 0;
++
++    if (!access(FPS_FILE, F_OK) && is_app_running()) {
++      const std::string more = read_text_file(FPS_FILE);
++
++      wanted = SHELLUI_OPTION_GAME | SHELLUI_OPTION_FPS | SHELLUI_OPTION_RIGHT | SHELLUI_OPTION_BACKGROUND;
++
++      for (const auto &[name, bits] : std::initializer_list<std::pair<const char *, uint64_t>>{
++               {"low", SHELLUI_OPTION_FPS_MIN},
++               {"heat", SHELLUI_OPTION_CPU},
++               {"memory", SHELLUI_OPTION_RAM | SHELLUI_OPTION_RAM_SIZE},
++               {"speed", SHELLUI_OPTION_FAN}})
++        if (more.find(name) != std::string::npos)
++          wanted |= bits;
++    }
++
++    __atomic_store_n(&counter_wanted, wanted, __ATOMIC_RELAXED);
++
++    if (wanted && !clock_gettime(CLOCK_MONOTONIC, &now))
++      sample_overlay(now.tv_sec);
++
+     sleep(1);
+   }
+ 
+diff --git a/source/shellui/folders/scripts/capture.js b/source/shellui/folders/scripts/capture.js
+index 7375a9f..7cce8d4 100644
+--- a/source/shellui/folders/scripts/capture.js
++++ b/source/shellui/folders/scripts/capture.js
+@@ -74,6 +74,9 @@ along with this program; see the file COPYING. If not, see
+         if (require.c && require.m) {
+           g.__nexhenRequire = require;
+           release("captured");
++
++          if (g.__betterps5Look)
++            g.__betterps5Look(require);
+         } else if (!uncached) {
+           uncached = "require without " + (require.c ? "" : "c") +
+                      (require.c || require.m ? "" : " and ") +
+diff --git a/source/shellui/folders/source/scripts.cpp b/source/shellui/folders/source/scripts.cpp
+index 3c54692..ce35dae 100644
+--- a/source/shellui/folders/source/scripts.cpp
++++ b/source/shellui/folders/source/scripts.cpp
+@@ -25,6 +25,7 @@ along with this program; see the file COPYING. If not, see
+ #include "ipc.h"
+ #include "log.h"
+ #include "playtime.h"
++#include "system.h"
+ #include "system_includes.h"
+ 
+ #include "defs.h"
+@@ -33,6 +34,7 @@ along with this program; see the file COPYING. If not, see
+ #include "helpers.h"
+ #include "nav_patch.h"
+ #include "shellui_hooks.h"
++#include "tabs.h"
+ #include "utilities.h"
+ 
+ #include <atomic>
+@@ -51,6 +53,8 @@ extern const char _binary_home_js_start[];
+ extern const char _binary_home_js_end[];
+ extern const char _binary_library_js_start[];
+ extern const char _binary_library_js_end[];
++extern const char _binary_look_js_start[];
++extern const char _binary_look_js_end[];
+ extern const char _binary_names_js_start[];
+ extern const char _binary_names_js_end[];
+ extern const char _binary_play_time_js_start[];
+@@ -75,6 +79,7 @@ constexpr char kFoldersSync[] = "[nexHEN] folders sync ";
+ constexpr char kFoldersSort[] = "[nexHEN] folders sort ";
+ constexpr char kFoldersSpaces[] = "[nexHEN] folders spaces ";
+ constexpr char kFoldersClose[] = "[nexHEN] folders close game";
++constexpr char kMove[] = "[nexHEN] BetterPS5 move ";
+ constexpr char kUnload[] = "[nexHEN] home unload";
+ constexpr char kSearchPoll[] = "[nexHEN] folders search poll ";
+ constexpr char kSearchOpen[] = "[nexHEN] folders search ";
+@@ -313,74 +318,72 @@ std::string play_time_data() {
+ }
+ 
+ void run_script_detour(MonoObject *executor, MonoObject *bundle) {
+-  if (executor && bundle) {
+-    std::string target = string_property(bundle, "BundlePath");
+-
+-    if (target.find("/" CONTENT_INFO_TITLE_ID "/") != std::string::npos)
+-      run_script(executor, target, "Play time",
+-                 (play_time_data() + title_names_data() +
+-                  title_versions_data(true) + EMBEDDED_SCRIPT(play_time))
+-                     .c_str(),
+-                 "nexhen://play_time.js");
+-
+-    if (folder_app_bundle(target) || hub_app_bundle(target))
+-      run_script(executor, target, "Require capture",
+-                 EMBEDDED_SCRIPT(capture).c_str(), "nexhen://capture.js");
++  const std::string path =
++      executor && bundle ? string_property(bundle, "BundlePath") : "";
++  const char *part = nullptr;
++
++  for (const auto &[id, name] : std::initializer_list<std::pair<const char *, const char *>>{
++           {"/" HOMEUI_TITLE_ID "/", "home"},
++           {"/" GAME_HUB_TITLE_ID "/", "page"},
++           {"/" MEDIA_HUB_TITLE_ID "/", "media"},
++           {"/" LIBRARY_TITLE_ID "/", "library"},
++           {"/NPXS40008/", "settings"}})
++    if (path.find(id) != std::string::npos)
++      part = name;
++
++  const bool home = part && !strcmp(part, "home");
++
++  if (part) {
++    const nlohmann::json moved =
++        nlohmann::json::parse(read_text_file(TABS_FILE), nullptr, false);
++
++    const std::string look =
++        std::string(kScriptGlobal) + ".__betterps5App = \"" + part + "\";\n" +
++           kScriptGlobal + ".__betterps5Tabs = " +
++           (moved.is_object() ? moved.dump(-1, ' ', true) : "{}") + ";\n" +
++           EMBEDDED_SCRIPT(look);
++    run_script(executor, path, "Look", look.c_str(), "nexhen://look.js");
++    run_script(executor, path, "Require capture",
++               EMBEDDED_SCRIPT(capture).c_str(), "nexhen://capture.js");
+   }
+ 
+   RunScript_orig(executor, bundle);
+ 
+-  if (!executor)
++  if (!home)
+     return;
+ 
+-  std::string name = string_property(executor, "Name");
+-  std::string path = string_property(bundle, "BundlePath");
+-  std::string app = name.empty() ? path : name;
++  const std::string script = EMBEDDED_SCRIPT(core) + EMBEDDED_SCRIPT(home);
+ 
+-  hen_log(DEBUG, "[Folders] Bundle %s ran in %s: %s",
+-          path.empty() ? "<no path>" : path.c_str(),
+-          name.empty() ? "<unnamed>" : name.c_str(),
+-          path.find("/" LIBRARY_TITLE_ID "/") != std::string::npos
+-              ? "the library, adding the folder list"
+-          : path.find("/" HOMEUI_TITLE_ID "/") != std::string::npos
+-              ? "the home screen, adding folders"
+-              : "not a folder app");
+-
+-  if (hub_app_bundle(path)) {
+-    std::string script =
+-        title_names_data() + EMBEDDED_SCRIPT(core) + EMBEDDED_SCRIPT(names);
++  run_script(executor, path, "Home", script.c_str(), "nexhen://home.js");
++}
+ 
+-    if (run_script(executor, app, "Title names", script.c_str(),
+-                   "nexhen://title_names.js"))
+-      register_hub(executor);
++void save_move(const std::string &move) {
++  const std::string text = tabs_with_move(read_text_file(TABS_FILE), move);
++  const char *temp = TABS_FILE ".tmp";
+ 
++  if (text.empty()) {
++    hen_log(WARN, "[Tabs] Not a move: %s", move.substr(0, 60).c_str());
+     return;
+   }
+ 
+-  if (path.find("/" LIBRARY_TITLE_ID "/") != std::string::npos) {
+-    std::string script = register_app(executor, false) + home_folders_data() +
+-                         title_names_data() + sort_global() +
+-                         EMBEDDED_SCRIPT(core) + EMBEDDED_SCRIPT(names) +
+-                         EMBEDDED_SCRIPT(library);
++  FILE *file = fopen(temp, "wb");
++  bool written = file && fwrite(text.data(), 1, text.size(), file) == text.size();
+ 
+-    run_script(executor, app, "Library folder", script.c_str(),
+-               "nexhen://library_folder.js");
++  if (file)
++    written = fclose(file) == 0 && written;
+ 
++  if (!written || rename(temp, TABS_FILE) != 0) {
++    hen_log(ERROR, "[Tabs] Could not save %s: %s", TABS_FILE,
++            sce_error(errno).c_str());
++    remove(temp);
+     return;
+   }
+ 
+-  if (path.find("/" HOMEUI_TITLE_ID "/") == std::string::npos)
+-    return;
+-
+-  unsigned version = 0;
+-  std::string script = register_app(executor, true) +
+-                       home_folders_data(&version) + title_names_data() +
+-                       EMBEDDED_SCRIPT(core) + EMBEDDED_SCRIPT(names) +
+-                       EMBEDDED_SCRIPT(home);
++  hen_log(INFO, "[Tabs] Saved %s", move.c_str());
+ 
+-  if (run_script(executor, app, "Home folders", script.c_str(),
+-                 "nexhen://home_folders.js"))
+-    home_folders_synced(version);
++  // An open library keeps its list, and "Show system tools" adds apps to it.
++  if (move.starts_with("tools"))
++    queue_app_reload(LIBRARY_TITLE_ID);
+ }
+ 
+ void sync_folders(const std::string &args) {
+@@ -541,6 +544,11 @@ void console_log_detour(MonoString *message, int level, void *error,
+         return;
+       }
+ 
++      if (text.starts_with(kMove)) {
++        save_move(text.substr(sizeof(kMove) - 1));
++        return;
++      }
++
+       if (text.starts_with(kFoldersSync)) {
+         sync_folders(text.substr(sizeof(kFoldersSync) - 1));
+         return;
+diff --git a/source/shellui/hbc/source/bundle.cpp b/source/shellui/hbc/source/bundle.cpp
+index fc2bc47..c3d010b 100644
+--- a/source/shellui/hbc/source/bundle.cpp
++++ b/source/shellui/hbc/source/bundle.cpp
+@@ -73,14 +73,14 @@ void patch_bundle_strings(unsigned char *buffer, int *size_ptr,
+ 
+   static_assert(sizeof(row_label) == sizeof(row_stock),
+                 "the settings row must keep its byte length in the bundle");
+-  static_assert(sizeof(NAME " Toolbox") <= sizeof("Debug Settings"),
++  static_assert(sizeof(NAME) <= sizeof("Debug Settings"),
+                 "the bundle label cannot grow past the string it replaces");
+   static_assert(sizeof(RNPS_SICON_NAME) == sizeof("icon_setting"),
+                 "the sicon name must match the texture id it replaces");
+ 
+   replace_all(buffer, size_ptr, actual_size, row_stock, row_label);
+ 
+-  replace_all(buffer, size_ptr, actual_size, "Debug Settings", NAME " Toolbox");
++  replace_all(buffer, size_ptr, actual_size, "Debug Settings", NAME);
+ 
+   replace_all(buffer, size_ptr, actual_size, "icon_setting", RNPS_SICON_NAME);
+ }
+diff --git a/source/shellui/home/headers/nav_patch.h b/source/shellui/home/headers/nav_patch.h
+index f83db8e..15c084f 100644
+--- a/source/shellui/home/headers/nav_patch.h
++++ b/source/shellui/home/headers/nav_patch.h
+@@ -28,12 +28,13 @@ struct MonoObject;
+ #define CONTROL_CENTER_TITLE_ID "NPXS40003"
+ #define LIBRARY_TITLE_ID "NPXS40071"
+ #define GAME_HUB_TITLE_ID "NPXS40033"
++#define MEDIA_HUB_TITLE_ID "NPXS40016"
+ #define CONTENT_INFO_TITLE_ID "NPXS40017"
+ 
+-#define HOMEUI_NAV_URI_PREFIX NAME "?Toolbox="
+-#define HOMEUI_NAV_URI HOMEUI_NAV_URI_PREFIX "1"
++#define HOMEUI_NAV_URI_PREFIX NAME "?Tab="
++#define HOMEUI_NAV_URI HOMEUI_NAV_URI_PREFIX "01"
+ 
+-#define HOMEUI_NAV_TITLE NAME_SYM " Toolbox"
++#define HOMEUI_NAV_TITLE "BetterPS5"
+ 
+ #define QUICK_MENU_ID "nexhen"
+ #define QUICK_MENU_SLOT_KEY "home_screen.quick_menu_slot"
+diff --git a/source/shellui/home/source/nav_patch.cpp b/source/shellui/home/source/nav_patch.cpp
+index e92a220..5d24fdd 100644
+--- a/source/shellui/home/source/nav_patch.cpp
++++ b/source/shellui/home/source/nav_patch.cpp
+@@ -47,7 +47,7 @@ bool patch_toolbox_shortcuts(unsigned char *buffer, int size) {
+ 
+   for (const SourceFormat &format : kSourceFormats) {
+     if (locate_payload(buffer, (size_t)size, format.prefix, &payload))
+-      return patch_source_bundle(payload, format.kind);
++      return false;
+   }
+ 
+   if (locate_payload(buffer, (size_t)size, kHermesMagic, &payload)) {
+@@ -64,11 +64,7 @@ bool patch_toolbox_shortcuts(unsigned char *buffer, int size) {
+       return false;
+     }
+ 
+-    bool home = patch_hbc_homeui(payload);
+-    bool quick = patch_hbc_quick_entry(payload, length);
+-    bool settings = patch_hbc_settings(payload, length);
+-
+-    return home || quick || settings;
++    return patch_hbc_homeui(payload);
+   }
+ 
+   char head[3 * 8 + 1] = {};
+diff --git a/source/shellui/mono/source/frame.cpp b/source/shellui/mono/source/frame.cpp
+index 0d277bf..ef8513a 100644
+--- a/source/shellui/mono/source/frame.cpp
++++ b/source/shellui/mono/source/frame.cpp
+@@ -348,49 +348,23 @@ void on_render_detour(MonoObject *Instance) {
+   if (!OnRender_orig)
+     return;
+ 
+-  flush_sliders();
+-  run_pending_folder_edit();
+-  run_keyboard();
+-
+-  align_right_hints();
+-  poll_hint_buttons();
+-  run_pending_page_refresh();
+-  sync_debug_row();
+-  run_clock_pass();
+-  pump_debug_notifications();
+-  poll_update_prompt();
+-  sync_progress_bars();
+-
+-  if (debug_notice_accepted())
+-    open_debug_settings();
+-
+-  static bool disc_pass_done = false;
+-
+-  if (!disc_pass_done) {
+-    disc_pass_done = true;
+-    run_disc_pass();
+-  }
+-
+-  if (!Game)
+-    return OnRender_orig(Instance);
+-
+-  run_pending_app_reloads();
++  if (Game) {
++    run_pending_app_reloads();
+ 
+-  static int wait = 0;
++    static int wait = 0;
++    const bool due = wait-- <= 0;
+ 
+-  if (wait > 0) {
+-    wait--;
+-
+-    if (game_overlay_settling())
+-      update_game_overlay();
++    if (due)
++      wait = 60;
+ 
+-    return OnRender_orig(Instance);
++    if (due || game_overlay_settling()) {
++      if (overlay_settings().options)
++        update_game_overlay();
++      else
++        remove_game_overlay();
++    }
+   }
+ 
+-  update_game_overlay();
+-  update_info_panel(overlay_settings().options & SHELLUI_OPTION_OVERLAY);
+-
+-  wait = 60;
+   OnRender_orig(Instance);
+ }
+ 
+diff --git a/source/shellui/mono/source/system.cpp b/source/shellui/mono/source/system.cpp
+index e9ed347..45d874e 100644
+--- a/source/shellui/mono/source/system.cpp
++++ b/source/shellui/mono/source/system.cpp
+@@ -97,16 +97,7 @@ void call_decrypt_detour(MonoArray *bundleData, int bundleOffset,
+   unsigned char *bundle = (unsigned char *)mono_array_addr_with_size(
+       bundleData, sizeof(unsigned char), bundleOffset);
+ 
+-  if (patch_toolbox_shortcuts(bundle, bundleSize))
+-    return;
+-
+-  int payload = *payloadOffset;
+-
+-  if (payload < 0 || *realPayloadSize < 0 ||
+-      payload > bundleSize - *realPayloadSize)
+-    return;
+-
+-  patch_bundle_strings(bundle + payload, realPayloadSize, *realPayloadSize);
++  patch_toolbox_shortcuts(bundle, bundleSize);
+ }
+ 
+ bool settings_app_has(std::string_view text) {
+@@ -151,9 +142,7 @@ int ioctl_detour(int fd, unsigned long request, void *argp) {
+   if (!args->buffer || args->size <= 0 || args->size > kRnpsBundleMax)
+     return ret;
+ 
+-  if (!patch_toolbox_shortcuts((unsigned char *)args->buffer, args->size))
+-    patch_bundle_strings((unsigned char *)args->buffer, &args->size,
+-                         args->size);
++  patch_toolbox_shortcuts((unsigned char *)args->buffer, args->size);
+ 
+   return ret;
+ }
+diff --git a/source/shellui/source/detours.cpp b/source/shellui/source/detours.cpp
+index f06afa9..d261521 100644
+--- a/source/shellui/source/detours.cpp
++++ b/source/shellui/source/detours.cpp
+@@ -150,47 +150,15 @@ bool install_share_hooks() {
+ }
+ 
+ bool detour_mono_methods() {
+-  MonoImage *leg_img = nullptr;
+-  MonoImage *mscorelib_image = nullptr;
+-  MonoImage *REACTPUI_img = nullptr;
+-  MonoImage *image_core = nullptr;
+-  MonoImage *capture_menu = nullptr;
+-  MonoImage *lnc_img = nullptr;
++  MonoImage *mscorlib_img = nullptr, *reactpui_img = nullptr;
+   MonoImage *react_common_img = nullptr;
+-  MonoImage *ReactNativeShellAppReactNativeShellApp_img = nullptr;
+-  MonoImage *AppInstallUtil_img = nullptr;
+-  MonoImage *sysbridge_img = nullptr;
+-
+-  ImageReq images[] = {
+-      {legacy_dec, &leg_img},
+-      {mscorlib_dll, &mscorelib_image},
+-      {reactpui_dll, &REACTPUI_img},
+-      {appsystem_dll, &AppSystem_img},
+-      {core_dll, &image_core},
+-      {capture_menu_dll, &capture_menu},
+-      {"Sce.Vsh.LncUtilWrapper.dll", &lnc_img},
+-      {"ReactNative.Vsh.Common.dll", &react_common_img},
+-      {"Sce.Vsh.ShellUI.ReactNativeShellApp.dll",
+-       &ReactNativeShellAppReactNativeShellApp_img},
+-      {"Sce.Vsh.AppInstUtilWrapper.dll", &AppInstallUtil_img},
+-      {"Sce.Vsh.SysBridge.dll", &sysbridge_img},
+-      {"Sce.PlayStation.PUI.dll", &pui_img},
+-  };
+-
+-  for (const auto &img : images) {
+-    if (!require_image(img.name, img.out)) {
+-      return false;
+-    }
+-  }
+-
+-  MonoImage *react_modules_img = nullptr;
+ 
+-  if (require_image(react_modules_dll, &react_modules_img) &&
+-      detour_mono_method(react_modules_img, info_module_namespace, info_module,
+-                         sw_version_sync, 0, GetSystemSoftwareVersionSync_orig,
+-                         (void *)&system_version_detour))
+-    hen_log(INFO, "[Version] System software reads %s",
+-            system_version_label.c_str());
++  if (!require_image(mscorlib_dll, &mscorlib_img) ||
++      !require_image(reactpui_dll, &reactpui_img) ||
++      !require_image(appsystem_dll, &AppSystem_img) ||
++      !require_image("ReactNative.Vsh.Common.dll", &react_common_img) ||
++      !require_image("Sce.PlayStation.PUI.dll", &pui_img))
++    return false;
+ 
+   if (!detour_mono_method(AppSystem_img, appsystem_namespace, boot_helper,
+                           boot_method, 3, bootHelper_orig,
+@@ -198,157 +166,63 @@ bool detour_mono_methods() {
+       !detour_mono_method(AppSystem_img, appsystem_namespace, boot_helper,
+                           boot_method, 2, bootHelperOld_orig,
+                           (void *)&boot_helper_old_detour))
+-    hen_log(WARN, "[Mono] BootHelper.Boot is unavailable; toolbox and folder "
+-                  "links fall back to the system");
+-
+-  detour_mono_method(AppSystem_img, appsystem_namespace, "PowerManager",
+-                     "Terminate", 0, PowerTerminate_orig,
+-                     (void *)&power_terminate_detour);
+-
+-  if (!detour_mono_method(ReactNativeShellAppReactNativeShellApp_img,
+-                          "ReactNative.Modules.ShellUI.HomeUI", "OptionMenu",
+-                          "createJson", 8, createJson_orig,
+-                          (void *)&create_json_detour))
+-    return false;
+-
+-  if (!detour_mono_method(leg_img, "Sce.Vsh.ShellUI.CrashReport",
+-                          "CrashReportStatus", "getStatus", 0, CrashStatus_orig,
+-                          (void *)&crash_status_detour))
+-    hen_log(WARN, "[Rename] The crash screen keeps the game's own name");
+-
+-  if (number_setting(SHELLUI_NUMBER_SHORTCUT_TOOLBOX) ||
+-      number_setting(SHELLUI_NUMBER_SHORTCUT_CHEATS))
+-    install_share_hooks();
++    hen_log(ERROR, "[BetterPS5] No BootHelper.Boot: the button can't open the page");
+ 
+   const char *assembly_class =
+-      get_address_of_method(mscorelib_image, sys_reflection_dec,
++      get_address_of_method(mscorlib_img, sys_reflection_dec,
+                             RuntimeAssembly_dec, GetManifestResourceStream_dec,
+                             1)
+           ? RuntimeAssembly_dec
+           : "Assembly";
+ 
+-  if (!detour_mono_method(mscorelib_image, sys_reflection_dec, assembly_class,
++  if (!detour_mono_method(mscorlib_img, sys_reflection_dec, assembly_class,
+                           GetManifestResourceStream_dec, 1,
+                           GetManifestResourceStream_orig,
+                           (void *)&manifest_stream_detour))
+     return false;
+ 
+-  bool full_gate = detour_mono_method(
+-      leg_img, "Sce.Vsh.ShellUI.Settings.Sbl", "SblWrapper",
+-      "SblRcMgrIsAllowDebugMenuForSettings", 0, SblAllowDebugMenu_orig,
+-      (void *)&sbl_debug_menu_detour);
+-  bool mini_gate = detour_mono_method(
+-      leg_img, "Sce.Vsh.ShellUI.Settings.Sbl", "SblWrapper",
+-      "SblRcMgrIsAllowMinimumDebugMenuForSettings", 0,
+-      SblAllowMinimumDebugMenu_orig, (void *)&sbl_minimum_debug_menu_detour);
+-
+-  if (!full_gate || !mini_gate)
+-    hen_log(WARN, "[Settings] Debug menu gates: full %s, mini %s",
+-            full_gate ? "hooked" : "not available",
+-            mini_gate ? "hooked" : "not available");
+-
+-  if (!detour_mono_method(leg_img, UI3_dec, SettingsPage_dec, onpressed_method,
+-                          2, OnPress_orig, (void *)&on_press_detour))
+-    return false;
+-
+-  if (!detour_mono_method(leg_img, UI3_dec, SettingsPage_dec, oncreating_method,
+-                          1, OnPreCreate_orig, (void *)&on_pre_create_detour))
+-    return false;
+-
+-  if (!detour_mono_method(leg_img, UI3_dec, SettingsPlugin_dec, cxml_dec, 1,
+-                          CxmlUri_orig, (void *)&cxml_uri_detour))
+-    hen_log(FAIL, "[Toolbox] No icon resolver hook, so no toolbox icons");
+-
+   bool decrypt_hooked = detour_mono_method(
+-      REACTPUI_img, security_namespace, bundle_decryptor, decrypt_method, 5,
++      reactpui_img, security_namespace, bundle_decryptor, decrypt_method, 5,
+       CallDecrypt_orig, (void *)&call_decrypt_detour);
+ 
+-  if (!decrypt_hooked) {
+-    std::string where;
+-    uint64_t addr =
+-        find_method_in_image(REACTPUI_img, decrypt_method, 5, &where);
+-
+-    if (addr) {
+-      void *tramp = detour_function(addr, (void *)&call_decrypt_detour);
+-
+-      if (tramp) {
+-        CallDecrypt_orig = reinterpret_cast<decltype(CallDecrypt_orig)>(tramp);
+-        decrypt_hooked = true;
+-        hen_log(WARN,
+-                "[RNPS] Decrypt hooked through %s, found by a search of "
+-                "the image",
+-                where.c_str());
+-      }
+-    }
+-  }
+-
+   if (!decrypt_hooked) {
+     intptr_t ioctl_addr = find_symbol(
+         {"libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx"},
+         "ioctl");
+ 
+-    if (ioctl_addr &&
+-        detour_function((uint64_t)ioctl_addr, (void *)&ioctl_detour)) {
+-      decrypt_hooked = true;
+-      hen_log(ERROR, "[RNPS] Managed decrypt is gone, watching ioctl instead");
+-    }
++    decrypt_hooked = ioctl_addr && detour_function((uint64_t)ioctl_addr,
++                                                   (void *)&ioctl_detour);
++    hen_log(INFO, "[BetterPS5] Watching ioctl for the bundle: %s",
++            decrypt_hooked ? "yes" : "no");
+   }
+ 
+-  if (!decrypt_hooked) {
+-    hen_log(FAIL, "[RNPS] No decrypt hook, so no toolbox on the home screen or "
+-                  "quick menu");
+-  } else {
+-    const char *view_ns = "ReactNative.Views.UI3.View";
+-
+-    SetInvertedIconSource =
+-        (decltype(SetInvertedIconSource))get_address_of_method(
+-            REACTPUI_img, view_ns, "ReactButtonShadowNode",
+-            "SetinvertedIconSource", 1);
+-
+-    if (SetInvertedIconSource)
+-      detour_mono_method(REACTPUI_img, view_ns, "ReactButtonShadowNode",
+-                         "SetIconSource", 1, SetIconSource_orig,
+-                         (void *)&set_icon_source_detour);
+-    else
+-      hen_log(WARN, "[HomeUI] SetinvertedIconSource not found, the top-nav "
+-                    "button may go blank when focused");
+-
+-    if (!hook_rn_scripts(REACTPUI_img))
+-      hen_log(FAIL, "[Folders] No RunScript hook, so no home screen folders");
+-
+-    if (resolve_app_reload(react_common_img)) {
+-      if (!rn_scripts_adopted()) {
+-        queue_app_reload(HOMEUI_TITLE_ID);
+-        queue_app_reload(CONTROL_CENTER_TITLE_ID);
+-      }
+-    }
+-  }
++  if (!decrypt_hooked)
++    return false;
+ 
+-  if (split_debug_settings) {
+-    MonoImage *newtonsoft_img =
+-        get_dll_image("Newtonsoft.Json.PlayStation.dll");
++  const char *view_ns = "ReactNative.Views.UI3.View";
+ 
+-    if (newtonsoft_img) {
+-      detour_mono_method(newtonsoft_img, "Newtonsoft.Json.Linq", "JToken",
+-                         "ToString", 0, JToken_ToString_orig,
+-                         (void *)&jtoken_to_string_detour);
++  SetInvertedIconSource =
++      (decltype(SetInvertedIconSource))get_address_of_method(
++          reactpui_img, view_ns, "ReactButtonShadowNode",
++          "SetinvertedIconSource", 1);
+ 
+-      detour_mono_method(newtonsoft_img, "Newtonsoft.Json", "JsonConvert",
+-                         "SerializeObject", 1, JsonConvert_SerializeObject_orig,
+-                         (void *)&json_serialize_detour);
+-    } else
+-      hen_log(ERROR, "[Mono] Newtonsoft.Json.PlayStation.dll not found");
+-  }
++  if (SetInvertedIconSource)
++    detour_mono_method(reactpui_img, view_ns, "ReactButtonShadowNode",
++                       "SetIconSource", 1, SetIconSource_orig,
++                       (void *)&set_icon_source_detour);
+ 
+-  hook_title_id_setting();
+-  watch_debug_notifications();
++  if (!hook_rn_scripts(reactpui_img))
++    hen_log(ERROR, "[BetterPS5] No RunScript hook: the store tile stays");
+ 
+-  if (!detour_mono_method(pui_img, "Sce.PlayStation.PUI", "Application",
+-                          "Update", 0, OnRender_orig,
+-                          (void *)&on_render_detour))
++  if (!resolve_app_reload(react_common_img))
+     return false;
+ 
+-  return true;
++  queue_app_reload(GAME_HUB_TITLE_ID);
++  queue_app_reload(HOMEUI_TITLE_ID);
++
++  return detour_mono_method(pui_img, "Sce.PlayStation.PUI", "Application",
++                            "Update", 0, OnRender_orig,
++                            (void *)&on_render_detour);
+ }
+ 
+ #endif
+diff --git a/source/shellui/source/main.cpp b/source/shellui/source/main.cpp
+index cf86599..e5b28b8 100644
+--- a/source/shellui/source/main.cpp
++++ b/source/shellui/source/main.cpp
+@@ -129,11 +129,8 @@ std::string short_version(const char *full) {
+ 
+ int main() {
+   hen_tmp_prepare();
+-  kill_threads();
+   register_thread(pthread_self());
+-  restore_hooks();
+ 
+-  ipc_auto_revive = true;
+ 
+   uint8_t probe[0x100];
+ 
+@@ -151,15 +148,12 @@ int main() {
+           sw.version, split_debug_settings ? "separate" : "single",
+           has_hv_bypass ? "yes" : "no");
+ 
+-  log_regmgr_keys = config_enabled("debug.log_regmgr");
+ 
+   if (log_regmgr_keys)
+     hen_log(INFO, "[RegMgr] debug.log_regmgr is on, logging every registry key "
+                   "read");
+ 
+-  show_title_ids = config_enabled("home_screen.show_title_ids");
+-  hide_psn_tiles = config_enabled("home_screen.hide_psn_tiles");
+-  show_debug_notis = config_enabled("debug.debug_notis");
++  hide_psn_tiles = true;
+ 
+   Root_Domain = mono_get_root_domain();
+ 
+@@ -170,13 +164,7 @@ int main() {
+ 
+   mono_thread_attach(Root_Domain);
+ 
+-  system_version_label = short_version(sw.version_str) + " (" NAME " " +
+-                         version_name + "b" + build_number + ")";
+-
+-  if (!set_version_string(system_version_label.c_str())) {
+-    hen_log(ERROR, "[Version] Could not set SystemSoftwareVersionInfo");
+-    return 1;
+-  }
++  system_version_label = short_version(sw.version_str);
+ 
+   if (!detour_mono_methods()) {
+     hen_log(ERROR, "[Mono] Could not install the hooks, exiting");
+@@ -232,29 +220,13 @@ int main() {
+     pthread_detach(thread);
+     register_thread(thread);
+   } else
+-    hen_log(WARN,
+-            "[Overlay] Could not start the sampling thread (%s), the "
+-            "overlay readings will not update",
++    hen_log(WARN, "[Overlay] Could not start the sampling thread (%s)",
+             sce_error(result).c_str());
+ 
+-  if (!path_exists(WELCOME_MARKER)) {
+-    const int sent = notify("Welcome to " NAME_SYM NOTIFY_ACTION
+-                            "Open The Toolbox" NOTIFY_ACTION "%s",
+-                            debug_settings_boot_uri());
+-
+-    if (sent)
+-      hen_log(ERROR, "[Welcome] The notification was refused (%s)",
+-              sce_error(sent).c_str());
+-    else
+-      touch_file(WELCOME_MARKER);
+-  }
+-
+   touch_file(SHELLUI_READY_MARKER);
+   hen_log(PASS, "[ShellUI] %s build %s is ready, hooks installed", version_name,
+           build_number);
+ 
+-  unload_previous_images();
+-
+   while (true) {
+     sleep(1);
+   }
+diff --git a/source/shellui/toolbox/source/page_detours.cpp b/source/shellui/toolbox/source/page_detours.cpp
+index d9ec0c4..a3beeeb 100644
+--- a/source/shellui/toolbox/source/page_detours.cpp
++++ b/source/shellui/toolbox/source/page_detours.cpp
+@@ -35,6 +35,7 @@ along with this program; see the file COPYING. If not, see
+ #include "hooks_internal.h"
+ #include "nav_patch.h"
+ #include "overlay.h"
++#include "toolbox_internal.h"
+ #include "shellui_hooks.h"
+ #include "ui.h"
+ #include "utilities.h"
+@@ -432,7 +433,56 @@ static int folder_sort_slot(const std::string &resource) {
+   return std::atoi(digits.c_str());
+ }
+ 
++// Sony's Settings may ask more than once, so our page is served for a few seconds after a press.
++static std::atomic<int64_t> page_until{0};
++
++static MonoObject *betterps5_page() {
++  if (!MemoryStream_IO)
++    MemoryStream_IO =
++        mono_class_from_name(mono_get_corlib(), "System.IO", "MemoryStream");
++
++  XMLDocument doc;
++  XMLElement *list = begin_settings_doc(doc, "id_debug_settings", "BetterPS5");
++
++  const std::string lines[] = {
++      "BetterPS5 is running. This is an early version.",
++      "System software " + system_version_label,
++      "Home menu engine: nexHEN by ItsJokerZz",
++      "kstuff-ng by EchoStretch and contributors",
++      "ShadowMountPlus by drakmor",
++      "To turn BetterPS5 off, restart the console.",
++  };
++
++  for (size_t i = 0; i < std::size(lines); ++i)
++    add_label(doc, list, ("id_betterps5_" + std::to_string(i)).c_str(),
++              lines[i].c_str(), false);
++
++  return new_mono_xml_from_string(print_settings_doc(doc));
++}
++
+ uint64_t manifest_stream_detour(uint64_t Instance, MonoString *FileName) {
++  if (!FileName || uptime_ms() > page_until)
++    return GetManifestResourceStream_orig(Instance, FileName);
++
++  const std::string name = Mono_to_String(FileName);
++
++  hen_log(INFO, "[BetterPS5] Settings asked for %s", name.c_str());
++
++  if (!resource_is(name, debug_settings_xml) &&
++      !resource_is(name, toolbox_entry_xml))
++    return GetManifestResourceStream_orig(Instance, FileName);
++
++  MonoObject *stream = betterps5_page();
++
++  hen_log(stream ? PASS : ERROR, "[BetterPS5] Page %s",
++          stream ? "served" : "could not be made");
++
++  return stream ? (uint64_t)stream
++                : GetManifestResourceStream_orig(Instance, FileName);
++}
++
++[[maybe_unused]] static uint64_t
++unused_manifest_stream(uint64_t Instance, MonoString *FileName) {
+   std::string new_xml_string;
+   std::string resourceName = Mono_to_String(FileName);
+ 
+@@ -770,6 +820,18 @@ static void open_folder_page(const char *page) {
+ 
+ static bool route_boot(MonoString *uri, int opt,
+                        MonoString *titleIdForBootAction) {
++  if (!uri || !is_homeui_nav_uri(Mono_to_String(uri)))
++    return boot_uri(uri, opt, titleIdForBootAction);
++
++  hen_log(PASS, "[BetterPS5] Button pressed");
++  page_until = uptime_ms() + 8000;
++
++  return boot_uri(mono_string_new(Root_Domain, debug_settings_boot_uri()), opt,
++                  titleIdForBootAction);
++}
++
++[[maybe_unused]] static bool unused_route(MonoString *uri, int opt,
++                                          MonoString *titleIdForBootAction) {
+   if (uri && Mono_to_String(uri).find("nexhenClose=1") != std::string::npos) {
+     if (!ipc_send(EXIT_APP, {}))
+       notify("There is no running app to close");

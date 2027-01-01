@@ -1,0 +1,8 @@
+# downloaded tools and other people's code, build.sh says what it needs
+/.tools/
+/third_party/
+# built files, console logs, the first throwaway test, mockup server
+/out/
+/logs/
+/throwaway/
+/.superpowers/
