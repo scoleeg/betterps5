@@ -67,7 +67,9 @@ The [install page](https://betterps5.com/install) has every step, and a list of 
 
 **Do I have to load it again?** Not after rest mode. After a full restart you jailbreak and load it again. Your apps, tabs and settings are still there.
 
-**Something went wrong.** [Look up the message](https://betterps5.com/guides#problems), or [save the logs](https://betterps5.com/guides#report) before you report it.
+**Something went wrong.** [Look up the message](https://betterps5.com/guides#problems), or [save the logs](https://betterps5.com/guides#report) and [report it here](https://github.com/scoleeg/betterps5/issues).
+
+**Did you make an app in the store?** If you want it changed or removed, [ask here](https://github.com/scoleeg/betterps5/issues).
 
 ## Build it yourself
 
