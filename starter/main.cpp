@@ -470,9 +470,6 @@ static int keep_menu() {
         runs_well(kUpdates, VERSION);
         hen_log(PASS, "[Starter] The menu ran for %d seconds with BetterPS5",
                 kStableSeconds);
-
-        if (save_logs())
-          notify("BetterPS5: logs saved to USB.");
       }
     }
 
@@ -563,6 +560,7 @@ static int run() {
   }
 
   remove(LOAD_FILE);
+  started(kUpdates, VERSION);
   warn_untested();
 
   static constexpr const char *starting = "BetterPS5 is starting.\nThis can take a minute.";

@@ -535,7 +535,7 @@ int main() {
       one.fetch = [&](const std::string &url, const std::string &path, const std::string &, const Installer::Progress &progress) {
         const std::string &bytes = url == "note" ? (++looked, served) : (++got, sent);
         if (!online) return false;
-        std::ofstream(path, std::ios::binary) << bytes;
+        if (!(std::ofstream(path, std::ios::binary) << bytes)) return false;
         return progress(bytes.size(), bytes.size());
       };
       one.start();
@@ -555,6 +555,12 @@ int main() {
     online = true;
     assert(one.look() && says(one, "step") == "offer" && says(one, "version") == "1.0" && says(one, "ask") == "true");
     open = true, assert(says(one, "ask") == "false"), open = false; // not over a game
+    // Once a day by the clock, which goes on in rest mode. A clock that was set back doesn't stop it.
+    assert(due(1000, 0, 0) && !due(1000 + 86399, 1000, 86400) && due(1000 + 86400, 1000, 86400) && due(999, 1000, 86400));
+    // Someone deleted the folder while BetterPS5 runs. That isn't "no internet", and it offers the same again.
+    fs::remove_all(root), one.get();
+    assert(says(one, "step") == "offer" && got == 0);
+    fs::remove_all(root), assert(one.look() && says(one, "step") == "offer" && says(one, "ask") == "true");
     one.asked();
     assert(says(one, "ask") == "false" && one.look() && says(one, "ask") == "false"); // once per version
     online = false, assert(!one.look() && says(one, "step") == "offer"), online = true;
@@ -571,6 +577,15 @@ int main() {
     assert(says(one, "ask") == "false" && one.look() && says(one, "step") == "ready");
     assert(pick("1.0") == "" && pick("1.1") == "" && pick("0.9", "7.61") == "" && pick("0.9", "14.50") == ""); // it starts itself, a newer file stays, another PS5 refuses
     assert(pick() != "" && pick("0.9", "13.00") == pick() && pick("0.9", "8.00") == pick() && pick("0.9", "10.01") == pick());
+    // The first start ended early: maybe the PS5 was only switched off, so it gets another one. Not a third. Trying it again from Settings starts over.
+    for (int round = 0; round < 2; ++round) {
+      assert(begins(root + "/1.0")), started(root, "1.0"), started(root, "0.9");
+      assert(pick() == "1.0" && begins(root + "/1.0")), started(root, "1.0");
+      assert(pick() == " not 1.0" && !fs::exists(root + "/0.9"));
+      Updater later;
+      set_up(later), later.again();
+      assert(pick() == "1.0");
+    }
     // Started, and it never ran for 3 minutes: said once, and the older one again. Then someone tries once more.
     assert(begins(root + "/1.0") && pick() == " not 1.0" && pick() == "");
     { Updater later; set_up(later); assert(says(later, "step") == "bad" && says(later, "ask") == "false"); later.again(); assert(says(later, "step") == "ready" && pick() == "1.0"); }

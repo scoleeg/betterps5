@@ -245,7 +245,7 @@ int main() {
   update.url = UPDATE_URL;
   update.key = LIST_KEY;
   update.fetch = [](const std::string &url, const std::string &path, const std::string &sum, const Installer::Progress &progress) {
-    return sum.empty() ? http::fetch(url, path, sum, progress, 1) : http::fetch(url, path, sum, progress);
+    return http::fetch(url, path, sum, progress, 1);
   };
   update.playing = [] { return is_app_running(); };
   update.log = store.log;
@@ -254,13 +254,13 @@ int main() {
   // Now, once a day, and when someone asks.
   if (*UPDATE_URL)
     std::thread([] {
-      for (int left = 0;; --left, sleep(1)) {
+      for (int64_t last = 0, wait = 0;; sleep(1)) {
         const int what = wanted.exchange(0);
 
         if (what == 2)
           update.get();
-        else if (what == 1 || (left <= 0 && !update.is("ready")))
-          left = update.look() ? 86400 : 3600;
+        else if (what == 1 || (due(time(nullptr), last, wait) && !update.is("ready")))
+          wait = update.look() ? 86400 : 600, last = time(nullptr); // right after rest mode there is no internet yet
       }
     }).detach();
 

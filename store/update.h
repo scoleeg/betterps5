@@ -2,7 +2,8 @@
 // betterps5.elf and note.signed. The file someone loads looks there first, and starts a newer one
 // instead of itself. So it doesn't matter where that file came from, and it never has to be replaced.
 // The starter uses choose(), the store's helper the rest. No PS5 parts in here, so it is tested on the PC.
-//   trying: it was started and hasn't run for a while yet. works: it has. failed: it never got that far.
+//   trying: it was started and hasn't run for a while yet. tried: the same, but the next start may still end early.
+//   works: it has run for a while. failed: it never got that far.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "backup.h"
@@ -71,6 +72,15 @@ inline bool begins(const std::string &folder) {
   return exists(folder + "/works") || write_file(folder + "/trying", "");
 }
 
+// The version that was started says this first. Switching the PS5 off within the first minutes looks like a failure, so only
+// the second start that ends early counts as one. It is done here and not in choose(), so older files that start this one profit too.
+inline void started(const std::string &root, const std::string &version) {
+  const std::string folder = root + "/" + version;
+
+  if (!exists(folder + "/tried"))
+    rename((folder + "/trying").c_str(), (folder + "/tried").c_str());
+}
+
 // It has run for a while. The file someone loaded has no folder, and needs none.
 inline void runs_well(const std::string &root, const std::string &version) {
   const std::string folder = root + "/" + version;
@@ -78,6 +88,9 @@ inline void runs_well(const std::string &root, const std::string &version) {
   if (exists(folder) && write_file(folder + "/works", ""))
     unlink((folder + "/trying").c_str());
 }
+
+// Is it time to look again? By the clock, because our own seconds stand still in rest mode. Also when the clock was set back.
+inline bool due(int64_t now, int64_t last, int64_t wait) { return now - last >= wait || now < last; }
 
 class Updater {
 public:
@@ -98,6 +111,7 @@ public:
     const std::string fresh = root + "/offer.new";
 
     set("looking");
+    mkdir(root.c_str(), 0777); // someone may have deleted it since we started
 
     const bool came = fetch(url, fresh, "", [](uint64_t now, uint64_t) { return now <= LIST_MAX; });
     const Release now = came ? release(fresh, key, firmware) : Release{};
@@ -118,7 +132,7 @@ public:
   void get() {
     const std::string part = root + "/part", file = part + "/betterps5.elf", folder = root + "/" + found.version;
 
-    if (found.version.empty())
+    if (found.version.empty() || !exists(root + "/offer.signed"))
       return (void)look();
 
     set("downloading");
@@ -153,8 +167,10 @@ public:
 
   // It didn't start, and someone wants to try once more.
   void again() {
+    const std::string folder = root + "/" + found.version;
+
     if (step == "bad")
-      unlink((root + "/" + found.version + "/failed").c_str()), take(found);
+      unlink((folder + "/failed").c_str()), unlink((folder + "/tried").c_str()), take(found);
   }
 
   // The menu asks by itself once per version, and once more when it is downloaded.

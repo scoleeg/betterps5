@@ -15,7 +15,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
   var NAMES = {betterps5_homebrew: "Homebrew", betterps5_emulators: "Emulators"};
   var PAGE = "betterps5-page", LIBRARY = /^NPXS(40071|40139)$/;  // the two libraries have a list below the tiles and no Play above
   var TITLES = {games: "Games", homebrew: "Homebrew", media: "Media", emulators: "Emulators"};
-  var MOVE = "betterps5:move?";
+  var MOVE = "betterps5:move?", BIN = "betterps5:delete?";
   var USELESS = /^MENU_ID_(CHECK_PATCH|UPDATE_HISTORY|SAVE_DATA_MANAGEMENT_\w+|INTELLECTUAL_PROPERTY_NOTICES|APPLICATION_REMOVE_FROM_HOME)$/;
   // Not from the shop: Sony's IDs are CUSA, PPSA0 to PPSA3 and a few Asian ones like PLJM and ELAS.
   // shortcut: a guess for apps the list below doesn't know, raise the 3 when Sony's numbers get there.
@@ -79,7 +79,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
   var STANDARD = /\/bg_(hub_default|NPXS40071|NPXS40139)\.dds/;  // Sony's pictures for apps without one, and for the two libraries
   var homeStyle = null, lit = false, light = null;  // lit: our background is behind the home screen, and its light moves
-  var veil = null, paint = null, picture = null, plain = false;  // veil: how much of the home screen shows. picture: what Sony wants behind it
+  var veil = null, paint = null, picture = null, plain = false, play = null, music = null;  // veil: how much of the home screen shows. picture and music: what Sony wants behind it
   var sound = null, hubMargin = null, pageUp = 0, spaces = null, selected = "game", ours = {}, done = {}, user = 0, tile = null, menus = {}, shoulder = {}, shelf = null, opened = null, alone = false, moved = g.__betterps5Tabs || {};  // moved: {"PPSA99361": "games"}
 
   var linking = null, sonySettings = null, show = null, redraw = null, known = {}, sonyMedia = {};  // known: every app on the PS5, by ID
@@ -288,10 +288,12 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     return refs[id] = refs[id] || function (area) { layers[id] = area; };
   }
 
-  // Circle on a page: the PS5 asks the home screen to come back, and Sony's answer only knows Games.
+  // The home button closes our pages, they lie over the home screen. Circle on one of Sony's: the PS5 asks the home screen to come back, and its answer only knows Games.
   function circle() {
     native.DeviceEventEmitter.addListener("urlVshNMApplicationLinkingPS", function (event) {
-      if (event && /^pshomeui:navigateToHome\?.*lastFocusTitleId=NPXS40002\b/.test(event.url) && selected !== "game" && layers[tile])
+      if (front && event && /^pshomeui:navigateToHome\?.*bootCondition=psButton\b/.test(event.url))
+        show(null);
+      else if (event && /^pshomeui:navigateToHome\?.*lastFocusTitleId=NPXS40002\b/.test(event.url) && selected !== "game" && layers[tile])
         layers[tile].focus();
     });
   }
@@ -308,6 +310,11 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
     if (what.move)
       place(what.move[0], what.move[1]);
+
+    if (what.bin) {
+      bin(what.bin);
+      far = true;
+    }
 
     // The game page only knows that the files are gone, not that this kind of app can be on a drive.
     if (what.missing && mounted(what.missing))
@@ -730,19 +737,26 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
           return;
 
         var busy = {step: "busy", names: [one.title_name]}, stop = function () { stopped = true; helper("POST", "stop?id=" + one.title_id).then(null, function () {}); };
-        var wait = function () {
+        var silent = 0, wait = function () {
           return helper("GET", "status").then(function (job) {
+            silent = 0;
+
             if (job.id !== one.title_id && job.waiting.indexOf(one.title_id) < 0)
               return job.ended[one.title_id] ? job.ended[one.title_id].why : "helper";
 
             usbSay({step: "busy", names: busy.names, part: job.id === one.title_id && job.total ? job.done / job.total : 0, stop: job.step === "adding" ? null : stop});
             return later(1000).then(wait);
+          }, function (e) {
+            if (++silent === 10)
+              throw e;
+
+            return later(1000).then(wait);  // no answer once isn't the end of the install
           });
         };
 
         usbSay(busy);
         return (one.own === "payload" ? helper("POST", "payload/add", {path: one.path}, 60000).then(function (answer) { return answer.why; }) :
-          helper("POST", "usb/install", {path: one.path}).then(function (answer) { return answer.ok ? wait() : answer.why; })).then(null, function (e) {
+          helper("POST", "usb/install", {path: one.path}, 60000).then(function (answer) { return answer.ok ? wait() : answer.why; })).then(null, function (e) {
           log("usb install: " + JSON.stringify(e));
           return "helper";
         }).then(function (why) {
@@ -1615,12 +1629,16 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
   // A list that opens below its button. Only Circle or a choice leaves it.
   // Every line names its neighbour, or the PS5 could go to a tile behind the list.
   function Choices(props) {
-    var h = React.createElement, lines = React.useRef([]), list = props.list;
+    var h = React.createElement, lines = React.useRef([]), list = props.list, box = React.useRef(null);
+    var seen = (list.length < 12 ? list.length : 10.8) * 68;  // the part of a line at the end shows that there is more
+    var chosen = Math.max(0, list.map(function (one) { return one.on; }).indexOf(true));
 
     function go(i) {
       return function (event) {
-        if ((!event || event.keyEventType === "Down") && lines.current[i] && typeof lines.current[i].focus === "function")
+        if ((!event || event.keyEventType === "Down") && lines.current[i] && typeof lines.current[i].focus === "function") {
           lines.current[i].focus();
+          follow(box.current, i, list.length, 68, seen);
+        }
 
         return false;
       };
@@ -1629,17 +1647,19 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     React.useEffect(function () {
       aimed = null;
 
-      go(Math.max(0, list.map(function (one) { return one.on; }).indexOf(true)))();
+      go(chosen)();
     }, []);
 
     return h(native.View, {style: {position: "absolute", left: 0, top: 0, width: 1920, height: 1080, backgroundColor: "rgba(0,0,0,0.35)"}},
-      h(native.View, {style: {position: "absolute", left: props.right ? 1920 - MARGIN - 480 : MARGIN, top: 246, width: 480, borderRadius: 20, padding: 12, backgroundColor: "#20262b"}}, list.map(function (one, i) {
+      h(native.View, {style: {position: "absolute", left: props.right ? 1920 - MARGIN - 480 : MARGIN, top: 246, width: 480, borderRadius: 20, padding: 12, backgroundColor: "#20262b"}},
+        // Only now that it is drawn it can scroll to the chosen one.
+        h(native.ScrollView, {ref: box, focusable: false, style: {height: seen}, onLayout: function () { follow(box.current, chosen, list.length, 68, seen); }}, list.map(function (one, i) {
         return h(native.FocusLayerPS, {key: one.text, ref: function (layer) { lines.current[i] = layer; }},
           h(native.View, {focusable: true, accessibilityLabel: one.text, onPress: one.press, onLeftKeyDown: go(-1), onRightKeyDown: go(-1), onUpKeyDown: go(i - 1), onDownKeyDown: go(i + 1),
             style: {flexDirection: "row", alignItems: "center", height: 68, borderRadius: 12, paddingLeft: 18, paddingRight: 18}},
             h(native.View, {style: {width: 46}}, one.on ? icon("done_checked", 32) : null),
             h(native.View, {style: {flex: 1}}, words(one.text, 27, {}, 1)), one.number ? words(String(one.number), 24, {color: DIM}) : null));
-      })));
+      }))));
   }
 
   function Shop() {
@@ -2136,7 +2156,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
   // ---- Settings ----
   // Like Sony's: categories, and in each of them groups on the left with what is in them on the right.
   // corner: the group you are on, and the line on the right (null while you are on the left).
-  var corner = {side: null, row: null}, leaveSide = null, disk = {step: "looking"}, facts5 = {}, notes = {}, pruning = null;
+  var corner = {side: null, row: null}, leaveSide = null, disk = {step: "looking"}, facts5 = {}, notes = {}, pruning = null, spared = {}, far = false;  // far: the library asked for the page that is open
   var HUES = {games: "#46a3ff", homebrew: "#ec5f9f", media: "#7a3fe0", emulators: "#e8730c", other: "#d9d9cf"};
   var SWITCHES = /^(tools|filenames|tidy)$/;
   var WHY = {
@@ -2284,7 +2304,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
   // ShadowMount+ knows every app with its size and every drive.
   function diskStart() {
-    Promise.all([ask("storage"), ask("games", {include_size: true}, 30000)]).then(function (answers) {
+    return Promise.all([ask("storage"), ask("games", {include_size: true}, 30000)]).then(function (answers) {
       var sticks = 0, drives = answers[0].mounts.filter(function (one) {
         return one.mount_point === "/user" || (/^\/mnt\/(usb\d|ext[01])$/.test(one.mount_point) && one.total_bytes > 5e8);  // not the tiny second part some sticks have
       }).sort(function (a, b) { return a.mount_point === "/user" ? -1 : b.mount_point === "/user" ? 1 : a.mount_point < b.mount_point ? -1 : 1; });
@@ -2379,9 +2399,43 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     }) : Promise.resolve()).then(function () { return unlist(app.id, 8); });
   }
 
+  // Delete in an app's own Options menu: the same question as in Storage, about one app.
+  // Sony's Delete leaves the folder of a homebrew app, and ShadowMount+ puts it back on the home screen within a minute.
+  function bin(id) {
+    var work = pruning = {alone: id, step: "look"};
+
+    show("pruneSure");
+    diskStart().then(function () {
+      var has = function (app) { return app.id === id; }, drive = (disk.drives || []).filter(function (one) { return one.apps.some(has); })[0];
+
+      if (drive) {
+        work.drive = drive;
+        work.tab = drive.apps.filter(has)[0].tab;
+        work.chosen = {};
+        work.chosen[id] = true;
+      }
+
+      work.step = drive ? "ask" : disk.step === "ok" ? "lost" : "off";
+      spared[id] = work.step === "lost";  // nothing can bring it back, so Sony's Delete is the right one
+
+      if (redraw)
+        redraw();
+    });
+  }
+
+  // The library is an app of its own, so after our page nothing is selected anymore and no button works. Then it is the library's tile.
+  function ashore() {
+    far = false;
+    g.setTimeout(function () { if (!front && layers[tile]) layers[tile].focus(); }, FADE_WAIT);
+  }
+
+  function homebrew(id) {
+    return movable(id) && !sonyMedia[id] && !spared[id] && startTab(id, known[id] || {titleId: id, titleName: ""}) !== "games";
+  }
+
   // Goes on when the page is closed.
   function prune() {
-    var list = chosenApps(), work = pruning = {drive: pruning.drive, tab: pruning.tab, chosen: {}, step: "busy", list: list, at: 0, failed: []};
+    var list = chosenApps(), work = pruning = {alone: pruning.alone, drive: pruning.drive, tab: pruning.tab, chosen: {}, step: "busy", list: list, at: 0, failed: []};
 
     helper("GET", "apps").then(function (ours) { return ours.apps; }, function () { return []; }).then(function (ours) {
       return list.reduce(function (before, app, i) {
@@ -2474,7 +2528,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       installing: {title: "Store and Installing", from: "settings", sides: [
         {name: "Store", text: shops.length ? "What the Store button opens. BetterPS5 doesn't check the apps in other stores, and some may not work with it." :
           "What the Store button opens. After you install ProsperoStore or RecompStore, you can choose it here.",
-         rows: [{key: "auto", image: "none", mark: "B", name: "BetterPS5", text: "Made for BetterPS5, and part of the home menu"}].concat(shops.map(function (id) {
+         rows: [{key: "auto", image: ASSETS + "logo.png", name: "BetterPS5", text: "Made for BetterPS5, and part of the home menu"}].concat(shops.map(function (id) {
            return {key: id, image: known[id].icon0PathWithTs, name: known[id].titleName, text: "Opens as its own app"};
          })).map(function (row) {
            row.right = row.key === (otherShop() || "auto") ? "Chosen" : "";
@@ -2527,19 +2581,28 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
   // The question before deleting, and how it goes.
   function prunePage() {
-    var page = {title: "Delete", from: pruning.step === "ask" ? "prune" : "storage"}, list = pruning.step === "ask" ? chosenApps() : pruning.list, one = list.length === 1;
-    var ok = [{name: "OK", press: function () { corner.row = pruning.tab; show("storage"); }}];
+    var alone = pruning.alone, page = {title: "Delete", from: alone ? null : pruning.step === "ask" ? "prune" : "storage"};
+    var ok = [{name: "OK", press: function () { corner.row = pruning.tab; show(alone ? null : "storage"); }}];
+
+    if (/^(look|lost|off)$/.test(pruning.step)) {
+      page.text = {look: "Looking...", off: "BetterPS5 can't reach ShadowMount+, which has the files of this app.\nRestart the PS5 and load BetterPS5 again.",
+        lost: "BetterPS5 couldn't find the files of " + ((known[alone] || {}).titleName || "this app") + ".\nIf they are on a USB drive, connect it and try again.\n\nTo only take it off the home screen, choose Delete there once more."}[pruning.step];
+      page.rows = pruning.step === "look" ? [{name: "Close", press: function () { show(null); }}] : ok;
+      return page;
+    }
+
+    var list = pruning.step === "ask" ? chosenApps() : pruning.list, one = list.length === 1;
 
     if (pruning.step === "ask") {
       page.text = "Delete " + (one ? list[0].name : count(list.length, pruning.tab === "games" ? "game" : "app")) + "?\nThis frees up about " + size(sum(list)) + (pruning.drive.at === "/user" ? "" : " on your USB drive") + ".\n\n" +
         (pruning.tab === "games" ? "Your saves stay." : "Settings and saves that " + (one ? "the app keeps in its" : "the apps keep in their") + " own folder are deleted too.");
-      page.rows = [{name: one ? "Keep it" : "Keep them", press: function () { show("prune"); }}, {name: "Delete", press: function () { prune(); return {}; }}];
+      page.rows = [{name: one ? "Keep it" : "Keep them", press: function () { show(page.from); }}, {name: "Delete", press: function () { prune(); return {}; }}];
     } else if (pruning.step === "busy") {
       page.text = "Deleting " + list[pruning.at].name + (one ? "" : "\n" + (pruning.at + 1) + " of " + list.length) + "\n\nYou can close this page, it goes on.";
       page.rows = [{name: "Close", press: function () { show(null); }}];
     } else {
       page.text = pruning.failed.length ? "Couldn't delete " + pruning.failed.map(function (app) { return app.name; }).join(", ") + ".\n" +
-        (pruning.failed.some(function (app) { return app.why === "game_active"; }) ? "Close it first, then try again." : "Something else may be using it. Try again in a minute.") : (one ? list[0].name + " is" : "All " + list.length + " are") + " deleted.";
+        (pruning.failed.some(function (app) { return app.why === "game_active" || app.why === "open"; }) ? "Close it first, then try again." : "Something else may be using it. Try again in a minute.") : (one ? list[0].name + " is" : "All " + list.length + " are") + " deleted.";
       page.rows = ok;
     }
 
@@ -2697,10 +2760,10 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
   }
 
   // We choose the next line ourselves (onPressOf), and then Sony's list doesn't scroll along: the line you are on stays below the screen.
-  // shortcut: every line counts as 112 high, which is right for those with a picture. Only they make long lists.
-  function follow(list, i, count) {
+  // high: one line, seen: what fits. In Settings every line counts as 112, which is right for those with a picture. Only they make long lists.
+  function follow(list, i, count, high, seen) {
     if (list)
-      list.scrollTo({y: Math.max(0, Math.min((i - 3) * 112, count * 112 - 784)), animated: true});
+      list.scrollTo({y: Math.max(0, Math.min((i - 3) * high, count * high - seen)), animated: true});
   }
 
   // Calls what is given on a press, also while the button is held, and keeps the PS5 from choosing a neighbour itself.
@@ -2785,7 +2848,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
           return h(native.View, {key: key, onUpKeyDown: onPressOf(function () { line(keys[i - 1]); }), onDownKeyDown: onPressOf(function () { line(keys[i + 1]); })},
             h(Line, {row: row, at: function (layer) { lines.current[key] = layer; }, onPress: function () { if (row.press) props.press(row); }, onHighlight: function () {
               if (row.image)
-                follow(list.current, i, keys.length);
+                follow(list.current, i, keys.length, 112, 784);
 
               if (corner.row === key)
                 return;
@@ -2813,7 +2876,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       words("Choose what to delete. " + (pruning.tab === "games" ? "Your saves stay." : "Settings and saves that an app keeps in its own folder are deleted too."), 30, {position: "absolute", left: 172, top: 186, width: 1576}),
       h(native.ScrollView, {ref: list, focusable: false, style: {position: "absolute", left: 168, top: 290, width: 1016, height: 790}}, apps.map(function (app, i) {
         return h(native.View, {key: app.id, onUpKeyDown: onPressOf(function () { line(i - 1); }), onDownKeyDown: onPressOf(function () { line(i + 1); }), onLeftKeyDown: onPressOf(function () {}), onRightKeyDown: onPressOf(function () { aimAt(button.current); })},
-          h(Line, {row: {name: app.name, image: app.image, right: size(app.bytes), ticked: !!pruning.chosen[app.id]}, at: function (layer) { lines.current[app.id] = layer; }, onHighlight: function () { pruning.row = app.id; follow(list.current, i, apps.length); },
+          h(Line, {row: {name: app.name, image: app.image, right: size(app.bytes), ticked: !!pruning.chosen[app.id]}, at: function (layer) { lines.current[app.id] = layer; }, onHighlight: function () { pruning.row = app.id; follow(list.current, i, apps.length, 112, 784); },
                    onPress: function () { pruning.chosen[app.id] = !pruning.chosen[app.id]; redraw(); }}));
       })),
       h(native.View, {style: {position: "absolute", left: 1272, top: 300, width: 476}}, h(Space, {drive: pruning.drive, name: pruning.drive.name, width: 476, small: true})),
@@ -2837,6 +2900,9 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
     if (paint && (on || picture))
       paint(on ? {uri: ""} : picture);
+
+    if (play && music)
+      play(on ? null : music);
   }
 
   // Our background instead of every standard one of Sony's. An app's own picture stays, and if that can't be loaded ours comes too.
@@ -2859,6 +2925,17 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
         if (!plain)
           paint(image);
+      };
+    });
+
+    // The music of the game you are on. null: none.
+    swap(scene, "setSystemBgm", function (original) {
+      play = function (song) { return original.call(scene, song); };
+      return function (song) {
+        music = song;
+
+        if (!plain)
+          return play(song);
       };
     });
   }
@@ -2964,7 +3041,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     var page = at && pageOf(at, state[0]), rows = page && page.rows ? page.rows.length : 0;
     var message = rows > 0 && rows < 3 && !page.rows[0].text && !page.rows[0].image;  // only something to read, and a button or two
 
-    show = function (next, id) { if (next === "installing" && front === "payload") payloadsStart(); missing = id || missing; watching += next === "usb" || next === "store" ? 0 : 1; state[1]({}); name[1](next); };
+    show = function (next, id) { if (next === "installing" && front === "payload") payloadsStart(); missing = id || missing; watching += next === "usb" || next === "store" ? 0 : 1; state[1]({}); name[1](next); if (!next && far) ashore(); };
     redraw = function () { state[1]({}); };
     front = name[0];
 
@@ -3181,7 +3258,9 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       item("hide", "Hide from Home", "hidden")
     ];
 
-    return kept.filter(function (entry) { return !isDelete(entry); }).concat(ours, kept.filter(isDelete));
+    return kept.filter(function (entry) { return !isDelete(entry); }).concat(ours, kept.filter(isDelete).map(function (entry) {
+      return mounted(id) && homebrew(id) ? {id: "betterps5-delete", label: entry.label, disabled: false, actionId: undefined, actionUrl: BIN + id} : entry;
+    }));
   }
 
   function place(id, tab, more) {
@@ -3254,7 +3333,11 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       });
     });
 
-    props.contextItems = kept.filter(function (item) { return !isDelete(item); }).concat(ours, kept.filter(isDelete));
+    props.contextItems = kept.filter(function (item) { return !isDelete(item); }).concat(ours, kept.filter(isDelete).map(function (item) {
+      return !React || !like || !homebrew(id) ? item : React.createElement(like.type, {
+        key: "betterps5-delete", disabled: false, label: item.props.label, onPress: function () { tell("home", {bin: id}); }
+      });
+    }));
     ok("library menu", id + ", " + items.map(name));
   }
 
@@ -3288,6 +3371,9 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
         args = copy(args);
         args.onDeeplink = function (url) {
           var to = String(url).indexOf(MOVE) === 0 && String(url).slice(MOVE.length).split(",");
+
+          if (String(url).indexOf(BIN) === 0)
+            return bin(String(url).slice(BIN.length));
 
           return to ? move(to[0], to[1]) : own && own.apply(this, arguments);
         };

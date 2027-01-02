@@ -397,11 +397,11 @@ inline bool download(Download &down, const std::string &url) {
 
 // With `sum`, the checksum the file must have, a download that breaks off stays there, and the next
 // call for the same file goes on with it. Who asks checks the file, and deletes it with its ".parts".
-// shortcut: one download at a time, so a check for a new list and an install wait for each other.
+// Apps wait for each other. What needs one connection (the list, BetterPS5 itself) doesn't wait for them.
 inline bool fetch(const std::string &url, const std::string &path, const std::string &sum,
                   const Progress &progress = nullptr, int connections = CONNECTIONS) {
-  static std::mutex one;
-  const std::lock_guard guard(one);
+  static std::mutex big;
+  const std::unique_lock guard = connections > 1 ? std::unique_lock(big) : std::unique_lock<std::mutex>();
   static Api api;
   static const bool ready = start(api);
   const std::string notes = sum.empty() ? "" : path + ".parts";
@@ -411,10 +411,10 @@ inline bool fetch(const std::string &url, const std::string &path, const std::st
     return false;
 
   // Not every server sends a file in parts. Then one connection gets it whole, from the start.
-  for (int count : {connections, 1}) {
+  for (const bool whole : {false, true}) {
     struct stat old;
-    Parts parts((size_t)count);
-    const bool going_on = count == connections && !stat(path.c_str(), &old) && parts.load(notes, sum, (uint64_t)old.st_size);
+    Parts parts(whole ? 1 : (size_t)connections);
+    const bool going_on = !whole && !stat(path.c_str(), &old) && parts.load(notes, sum, (uint64_t)old.st_size);
     const int file = open(path.c_str(), O_WRONLY | O_CREAT | (going_on ? 0 : O_TRUNC), 0600);
 
     if (file < 0) {

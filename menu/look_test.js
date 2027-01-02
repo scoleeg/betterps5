@@ -24,7 +24,7 @@ const settle = () => new Promise(done => setImmediate(() => setImmediate(() => s
 const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/.exec(e); return {titleId, titleName, id: titleId}; });
 
 (async () => {
-  let row1, homeBox; const painted = [], went = [], calls = [], dead = [], relinks = [], moves = {}, conditions = {}; let adapters = 0, own = 0, broken = false;
+  let row1, homeBox; const painted = [], played = [], went = [], calls = [], dead = [], relinks = [], moves = {}, conditions = {}; let adapters = 0, own = 0, broken = false;
   // Sample apps, last used first; the second list is what Sony has in Media.
   let installed = row(['NPXS40047 PlayStation Store', 'NPXS40056 All Apps', 'PPSA99361 GoldenNote', 'PLDM00001 Payload Manager', 'NPXS40075 Media Gallery', 'PPSA99016 ProsperoEden', 'PPSA99000 ProsperoStore', 'PPSA74126 Stremio Plus',
     'PPSA01111 Some Game', 'PPSA11453 BlackBox', 'PPSA05688 Spotify', 'FAKE78001 Just Shapes & Beats (Steam)', 'FAKE77031 Playden', 'PPSA99058 Some Homebrew', 'CUSA01111 A PS4 Game', 'PLJM16000 A Japanese disc', 'NPXS40139 App Library', 'NPXS40071 Game Library']);
@@ -36,7 +36,7 @@ const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/
     3: (m, e) => { e.Fragment = 'F'; e.jsx = e.jsxs = (type, props) => ({type, props}); },
     24: (m, e, r) => { Object.assign(e, {EXPERIENCE_SIZE: 106, SCALED_EXP_SIZE: 168, EXPERIENCE_SCALE: 1.58, MINIMIZED_EXP_MARGIN_TOP: 48, MINIMIZED_EXP_SIZE: 80, MINIMIZED_EXP_SCALE: .476, VERTICAL_HEIGHT_CHANGE: 40, BORDER_RADIUS: 16});
       e.default = r(1).StyleSheet.create({container: {height: 168}, experienceTitle: {}, focusContainer: {borderRadius: 25}, optionsMenuStyle: {height: 106, width: 106}, strandContainer: {height: 168}}); },
-    262: (m, e, r) => { const at = () => ({transform: [{scale: slide}, {translateX: slide}]}); row1 = r(1).StyleSheet.create({position0: {}, selected0: at(), selected1: at()}); e.SceneControl = {setBackground: x => { painted.push(x); }}; },
+    262: (m, e, r) => { const at = () => ({transform: [{scale: slide}, {translateX: slide}]}); row1 = r(1).StyleSheet.create({position0: {}, selected0: at(), selected1: at()}); e.SceneControl = {setBackground: x => { painted.push(x); }, setSystemBgm: x => { played.push(x && x.src); }}; },
     261: (m, e, r) => { homeBox = r(1).StyleSheet.create({homeContainer: {transform: [{translateY: slide}]}}).homeContainer; e.default = r(1).StyleSheet.create({spaceSwitcherWrapper: {}, systemWrapper: {}, experienceSwitcherWrapper: {height: r(24).SCALED_EXP_SIZE}}); },
     5: (m, e) => { e.spaceIds = ['game', 'media']; e.textBySpaceId = {game: 'Games', media: 'Media'}; },
     6: (m, e) => { e.AppBrowseItemAccessor = {createAdapter: () => ({ctxId: 'c' + ++adapters}), deleteAdapter: async c => { dead.push(c); },
@@ -143,6 +143,8 @@ const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/
   const scene = r(262).SceneControl, pic = uri => ({uri, basemat: 'EllipseNarrow', fallbackUri: '/system_ex/vsh_asset/bg_hub_default.dds.zst'}), LIGHT = '/user/data/BetterPS5/assets/light-cyan.png';
   painted.length = 0; scene.setBackground(pic('silksong')); storeB.onPress(); draw(); scene.setBackground(pic('minecraft')); gear.onPress(); draw(); scene.setBackground(pic('rounds')); draw(); states[0] = null; draw(); draw();
   assert.deepStrictEqual(painted.map(x => x.uri), ['silksong', LIGHT, 'rounds']); assert.strictEqual(JSON.stringify(painted[0]), JSON.stringify({uri: 'silksong', basemat: 'EllipseNarrow', fallbackUri: LIGHT}));  // a picture that can't be loaded gives ours
+  // The same with a game's music: none behind our pages, and the one of the tile you are on when they close. Behind a small window it goes on.
+  { const song = src => ({src, type: 'AppSnd0'}); scene.setSystemBgm(song('a')); storeB.onPress(); draw(); draw(); scene.setSystemBgm(song('b')); assert.deepStrictEqual(played, ['a', null]); states[0] = null; draw(); draw(); scene.setSystemBgm(null); assert.deepStrictEqual(played, ['a', null, 'b', null]); states[0] = 'missing'; draw(); draw(); states[0] = null; draw(); draw(); }
   painted.length = 0; for (const x of ['hub_default', 'NPXS40071', 'NPXS40139', 'NPXS40075']) scene.setBackground({uri: '/system_ex/vsh_asset/bg_' + x + '.dds.zst', type: 'SlideInLeft'});  // every standard one, not the Media Gallery's own
   assert.deepStrictEqual(painted.map(x => x.uri === LIGHT && x.type === 'Fade'), [true, true, true, false]);
   { const under = jsx1('AView', {style: homeBox, children: 'home'}), kids = under.type({children: 'home'}).props.kids; const inner = {style: homeBox}; jsx1('AView', inner); assert.strictEqual(jsx1('View', {style: inner.style}).type, 'View', 'once'); assert.strictEqual(kids[0].type.name, 'Light'); assert.strictEqual(jsx1('AView', {style: {}}).type, 'AView'); assert.match(JSON.stringify(kids[0].type({})), /beam\.png/); }
@@ -207,6 +209,19 @@ const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/
   answers['GET apps'] = {apps: [{id: 'PPSA98766', ours: true}, {id: 'PPSA99000', ours: false}]}; answers['POST remove?id=PPSA98766'] = {id: '', waiting: [], ended: {PPSA98766: {kind: 'remove', why: ''}}}; answers['games/delete'] = {job_id: 7}; answers['games/storage/status'] = b => ({active: false, state: b.job_id === 7 ? 'completed' : 'idle'});
   groupOf('Console Storage').onFocus(); await calm(); lineOf('Homebrew').props.onPress(); lineOf('DriftCheck').props.onPress(); lineOf('ProsperoStore').props.onPress(); lineOf('Delete').props.onPress(); assert.match(sayNow(), /Delete 2 apps\?/); asked.length = 0; lineOf('Delete').props.onPress(); for (let k = 0; k < 6; k++) await calm();
   assert.deepStrictEqual(asked.filter(x => /uninst|delete|remove/.test(x)), ['games/delete {"title_id":"PPSA99000","confirm":true}', 'games/uninstall {"title_id":"PPSA99000"}', 'POST remove?id=PPSA98766']); assert.match(sayNow(), /All 2 are deleted/); lineOf('OK').props.onPress();
+  // Delete in a tile's Options: Sony's leaves the folder of a homebrew app and the mounter brings it back, so those get our question. Games and installed packages keep Sony's.
+  { const was = installed, binned = async id => (await r(11).fetchExperienceOptionsByTitleId(id)).pop(), ends = async () => { for (let k = 0; k < 8; k++) await calm(); };
+    installed = row(['PPSA99000 ProsperoStore', 'PPSA98766 DriftCheck', 'PPSA99058 Lost App', 'FAKE00000 Homebrew Launcher', 'PPSA01111 Some Game', 'NPXS40071 Game Library']); installed.forEach(x => { x.icon0PathWithTs = (x.titleId === 'FAKE00000' ? '/user/appmeta/' : '/user/app/') + x.titleId + '/icon0.png?ts=1'; }); await all(); states[0] = null;
+    for (const id of ['PPSA01111', 'FAKE00000', 'NPXS40071']) assert.strictEqual((await binned(id)).id, 'MENU_ID_APPLICATION_DELETE');
+    moves.PPSA99000 = 'games'; const ours = await binned('PPSA99000'); delete moves.PPSA99000; assert.deepStrictEqual([ours.id, ours.actionUrl], ['betterps5-delete', 'betterps5:delete?PPSA99000']);
+    asked.length = 0; press(ours.actionUrl); assert.strictEqual(states[0], 'pruneSure'); assert.match(sayNow(), /Looking/); assert(!lineOf('Delete')); await ends(); assert.match(sayNow(), /Delete ProsperoStore\?\\nThis frees up about 100 MB\./);
+    lineOf('Keep it').props.onPress(); assert.strictEqual(states[0], null); assert(!asked.some(x => /uninst|delete|remove/.test(x)));
+    press(ours.actionUrl); await ends(); goBack(); assert.strictEqual(states[0], null);
+    press(ours.actionUrl); await ends(); asked.length = 0; lineOf('Delete').props.onPress(); await ends(); assert.deepStrictEqual(asked.filter(x => /uninst|delete|remove/.test(x)), ['games/delete {"title_id":"PPSA99000","confirm":true}', 'games/uninstall {"title_id":"PPSA99000"}']);
+    assert.match(sayNow(), /ProsperoStore is deleted/); lineOf('OK').props.onPress(); assert.strictEqual(states[0], null);
+    answers['POST remove?id=PPSA98766'].ended.PPSA98766.why = 'open'; say({bin: 'PPSA98766'}); await ends(); lineOf('Delete').props.onPress(); await ends(); assert.match(sayNow(), /Couldn't delete DriftCheck\.\\nClose it first/); answers['POST remove?id=PPSA98766'].ended.PPSA98766.why = '';  // asked by the library
+    press((await binned('PPSA99058')).actionUrl); await ends(); assert.match(sayNow(), /couldn't find the files of Lost App/); assert(!lineOf('Delete')); lineOf('OK').props.onPress(); assert.strictEqual((await binned('PPSA99058')).id, 'MENU_ID_APPLICATION_DELETE');  // then Sony's takes the tile off
+    const list = answers.games; delete answers.games; press(ours.actionUrl); await ends(); assert.match(sayNow(), /can't reach ShadowMount/); answers.games = list; installed = was; await all(); openSide('Storage', 'Console Storage'); await calm(); }
   answers['games/delete'] = {http: 409, error_reason: 'game_active'}; await calm(); lineOf('Homebrew').props.onPress(); lineOf('ProsperoStore').props.onPress(); lineOf('Delete').props.onPress(); asked.length = 0; lineOf('Delete').props.onPress(); for (let k = 0; k < 4; k++) await calm(); assert(!asked.some(x => /uninstall/.test(x))); assert.match(sayNow(), /Couldn't delete ProsperoStore\.\\nClose it first/);
   delete answers.games; openSide('Storage', 'Console Storage'); await calm(); assert.match(sayNow(), /can't reach ShadowMount/); states[0] = null; for (const x of ['storage', 'GET apps', 'GET about', 'version', 'games/delete', 'games/uninstall', 'games/storage/status', 'POST backup', 'POST restore', 'POST restart?menu']) delete answers[x];
   for (const id of Object.keys(moves)) delete moves[id]; installed = all4;
@@ -255,6 +270,13 @@ const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/
   assert.deepStrictEqual(asked.filter(x => /POST|queue/.test(x)), ['POST usb/install {"path":"/mnt/usb0/Newer.zip"}', 'POST usb/install {"path":"/mnt/usb0/new.zip"}', 'POST usb/wipe {"path":"/mnt/usb0/new.zip"}', 'POST payload/add {"path":"/mnt/usb0/nanoDNS.elf"}', 'POST usb/wipe {"path":"/mnt/usb0/nanoDNS.elf"}',
     'packages/queue {"action":"clear","only_if_idle":true}', 'packages/queue {"action":"add","path":"/mnt/usb0/Game.pkg"}', 'packages/queue {"action":"add","path":"/mnt/usb0/Tool.pkg"}', 'packages/queue {"action":"start"}']);
   assert.match(text(), /4 files are installed\.[^]*Couldn't install Newer\.\nThe file is damaged/); delete moves.tidy;
+  // The helper doesn't answer for a moment: the install goes on. When it stays silent, it says so.
+  for (const back of [true, false]) {
+    answers['games/storage/status'] = idle; await usbOpen(); await many(); job = {id: 'PPSA90002', step: 'unpacking', done: 1, total: 4, waiting: [], ended: {}}; lineOf('Newer').props.onPress(); await many(); assert.match(text(), /Installing Newer/);
+    delete answers['GET status']; for (let k = 0; k < 9; k++) { await onward(); assert.match(text(), /Installing Newer/); }
+    if (back) { answers['GET status'] = () => job; await onward(); delete answers['GET status']; for (let k = 0; k < 9; k++) await onward(); answers['GET status'] = () => job; job = {...job, id: '', ended: {PPSA90002: {why: ''}}}; }
+    await onward(); await many(); assert.match(text(), back ? /Newer is installed/ : /Couldn't install Newer/); answers['GET status'] = () => job;
+  }
   answers['games/storage/status'] = idle; await usbOpen(); await many(); answers['POST payload/add'] = {ok: false, why: 'space'}; lineOf('nanoDNS').props.onPress(); await many(); assert.match(text(), /Couldn't install nanoDNS\.\nThere isn't enough space/);
   await usbOpen(); await many(); answers['POST payload/add'] = {ok: true, why: ''}; lineOf('nanoDNS').props.onPress(); await many(); assert.match(text(), /nanoDNS is installed\.\n\nYou start payloads in Settings/);
   await usbOpen(); await many(); job = {id: 'PPSA90002', step: 'unpacking', done: 1, total: 4, waiting: [], ended: {}}; answers['POST stop?id=PPSA90002'] = {}; lineOf('Newer').props.onPress(); await many(); lineOf('Stop').props.onPress(); job = {...job, id: '', ended: {PPSA90002: {why: 'stopped'}}}; await onward(); await many(); assert.match(text(), /Install everything/);
@@ -322,6 +344,19 @@ const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/
   assert(real.apps.length > 250); assert.strictEqual(await shopAll(), real.apps.length);
   // A hundred icons at once come in any order, so they come row by row. What an app needs is next to its size, or it is cut off.
   await shopOpen(); keyOn('onRKeyDown'); { const icons = () => every(shopTree(), x => x.props.source && x.props.source.uri && x.props.style.width === 228).length, tiles = every(shopTree(), x => x.props.onFocus && x.props.style && x.props.style.width === 228); assert.strictEqual(tiles.length, 56); assert.strictEqual(icons(), 28); every(shopTree(), x => x.props.onLayout).forEach((x, i) => x.props.onLayout({nativeEvent: {layout: {x: 0, y: i, width: 228, height: 300}}})); shopTree(); drawn = 0; tiles[21].props.onFocus(); assert.strictEqual(icons(), 56); assert(drawn > 0 && drawn < 40, drawn); tiles[0].props.onFocus(); assert.strictEqual(icons(), 56); }
+  // A list with more filters than fit: it stays on the screen, and scrolls along so the one you are on can be seen.
+  for (const name of ['Games', 'Tools', 'Media']) {
+    thing(name).props.onPress(); every(shopTree(), x => x.props.onPress && / All$/.test(x.props.accessibilityLabel || ''))[0].props.onPress();
+    const tree = shopTree(), box = every(tree, x => x.type === 'ScrollView' && x.props.focusable === false)[0], seen = box.props.style.height, lines = every(box.props.kids, x => x.props.onDownKeyDown); let y = 0, on = 0;
+    assert(lines.length === (name === 'Media' ? 7 : lines.length) && 246 + 24 + seen <= 1020 && seen <= 68 * lines.length, name); assert.strictEqual(name === 'Media', seen === 68 * lines.length);
+    box.props.ref.current = {scrollTo: to => { y = to.y; }}; every(box.props.kids, x => typeof x.props.ref === 'function').forEach((x, i) => x.props.ref({focus: () => { on = i; }}));
+    const way = lines.map((x, i) => [x.props.onDownKeyDown, Math.min(i + 1, lines.length - 1)]).concat(lines.map((x, i) => [x.props.onUpKeyDown, Math.max(i - 1, 0)]).reverse());
+    for (const [press, to] of way) { press({keyEventType: 'Down'}); press({keyEventType: 'Up'}); assert.strictEqual(on, to); assert(68 * on >= y && 68 * (on + 1) <= y + seen, name + ' ' + on + ' is out of sight'); }
+    const last = lines.length - 1; lines[last].props.onPress(); const again = () => every(shopTree(), x => x.type === 'ScrollView' && x.props.focusable === false)[0];  // opens on the one that is chosen, which can only scroll when it is drawn
+    every(shopTree(), x => x.props.onPress && /^(Genre|Type): /.test(x.props.accessibilityLabel || ''))[0].props.onPress(); y = 0; again().props.ref.current = {scrollTo: to => { y = to.y; }}; again().props.onLayout(); assert.strictEqual(y, 68 * lines.length - seen); thing('All').props.onPress();
+    every(shopTree(), x => x.props.onPress && / All$/.test(x.props.accessibilityLabel || ''))[0].props.onPress();
+    keyOn('onBackKeyDown');
+  }
   storeB.onPress(); answers['GET open'] = few; await shopOpen();
   // The top follows the tile, and Square installs that one.
   thing('Lantern Miner').props.onFocus(); assert.match(shopText(), /Lantern Miner\nClimb through[^\n]*\nPlayers: 1\n28 MB\nSee more\nInstall/); thing('Play together').props.onFocus(); assert(!/See more/.test(shopText())); assert.strictEqual(every(shopTree(), x => x.props.style && x.props.style.top === 136).length, 1);
@@ -442,7 +477,12 @@ const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/
   // Circle on a page: back to the tile you were on. In Games Sony does it.
   const circle = () => links0[0]({url: 'pshomeui:navigateToHome?lastFocusTitleId=NPXS40002&bootCondition=unknown'}), hit = []; for (const id of ['PPSA01111', 'NPXS40139']) { const l = jsx1('Layer', {testID: 'tile-item-focus-layer', focusCustomSettings: {}, children: [spot(id)]}); l.props.ref({focus: () => hit.push(id)}); l.props.onHighlight(); }
   tab('game', true); circle(); assert.deepStrictEqual(hit, []); tab('media', true); circle(); links0[0]({url: 'pshomeui:navigateToHome?lastFocusTitleId=PPSA01111'}); assert.deepStrictEqual(hit, ['NPXS40139']);
+  // A question the library asked for: after it the controller has nothing selected, so the library's tile is. Not when it came from a tile's own Options.
+  { const closed = () => { hit.length = timers.length = 0; links0[0]({url: 'pshomeui:navigateToHome?bootCondition=psButton'}); draw(); timers.filter(x => x[1] === 80).forEach(x => x[0]()); return hit.join(); };
+    say({bin: 'PPSA01111'}); draw(); assert.strictEqual(states[0], 'pruneSure'); assert.strictEqual(closed(), 'NPXS40139'); press('betterps5:delete?PPSA01111'); draw(); assert.strictEqual(closed(), ''); draw(); }
 
+  // The home button closes our pages. Nothing else that sends the PS5 home does.
+  for (const [link, left] of [['lastFocusTitleId=PPSA01111', 'store'], ['bootCondition=psButton', null], ['lastFocusTitleId=NPXS40002&bootCondition=psButton', null]]) { states[0] = null; storeB.onPress(); draw(); links0[0]({url: 'pshomeui:navigateToHome?' + link}); assert.strictEqual(states[0], left, link); } draw();
   let now = {isHubFocused: false, isStandaloneMode: false}; 
   const undos = [], sonys = () => {}, hub = start('page', {0: (m, e, r) => { r(2); r(3); r(4); }, 1: rn,
     2: (m, e, r) => { e.default = r(1).StyleSheet.create({coverContainer: {marginBottom: 64}, highlightSection: {}}); },
@@ -500,6 +540,7 @@ const row = ids => ids.map(e => { const [, titleId, titleName] = /^(\S+) ?(.*)$/
   const read2 = on => lines(undefined, on).map(x => x.props.label).join();
   assert.strictEqual(read2('PPSA01942'), 'APPLICATION_INFORMATION,Move to Games,Move to Homebrew,Move to Emulators,Hide from Home,APPLICATION_DELETE');
   sent.length = 0; lines(undefined, 'PPSA01942')[1].props.onPress(); assert.deepStrictEqual(sent, ['betterps5-home {"move":["PPSA01942","games"]}']);
+  sent.length = 0; lines('PPSA99361_00').pop().props.onPress(); assert.deepStrictEqual(sent, ['betterps5-home {"bin":"PPSA99361"}']); sent.length = 0; lines('PPSA01111_00').pop().props.onPress(); lines(undefined, 'PPSA01942').pop().props.onPress(); assert.deepStrictEqual(sent, []);  // Delete
   sent.length = 0; lines('PPSA99361_00')[1].props.onPress(); assert.deepStrictEqual(sent, ['betterps5-home {"move":["PPSA99361","games"]}']); assert(shelf.logs.includes('[nexHEN] BetterPS5 move PPSA99361 games'));
   // Sony's own Settings: only the background, later, and only while the app is in front
   { let hears; const lights = [], state = {currentState: 'background', addEventListener: (n, f) => { hears = f; }}, before = timers.length;

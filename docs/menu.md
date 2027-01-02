@@ -81,6 +81,9 @@ Our order: tiles, Up to Play, Up to the top bar, and back the same way, so Down 
 - **Failed:** calling `onFocus` and `updateSelectedExperience`, or the list's `focus`, after Sony's jump. Nine variants, no effect.
 - **Failed:** swapping `getDefaultFallbackId`: our version was never reached.
 
+### The home button
+- Held down, it sends the home screen `pshomeui:navigateToHome?bootCondition=psButton&lastFocusTitleId=NPXS40002` (the same event as below). Our pages lie over the home screen, so nothing happened until we close them ourselves (`circle()`, fixed 2027-01-02). Circle on one of Sony's pages sends `bootCondition=unknown`.
+
 ### Circle on a page
 - The page doesn't handle it. The PS5 sends the home screen a link, `pshomeui:navigateToHome?lastFocusTitleId=NPXS40002` (event `urlVshNMApplicationLinkingPS`), and Sony's answer only works in Games. In the other three tabs nothing happened at all, not only in the App Library.
 - **Worked:** keep a `ref` to each tile's `tile-item-focus-layer` and call `focus()` on the one you were on.
@@ -119,6 +122,9 @@ There are three, all different:
 - **Which app a library menu is for:** in the Game Library `titleId` is on the menu. In the App Library it isn't; use the tile you are on (`testID` `Tile`, the ID is its `name`) and only while the menu is open.
 - **Failed, and dangerous:** the last ID the library asked the system about (`getOptionMenu`). It asks about every app when the page opens, so it was always the last tile.
 - **Failed:** the elements' `_owner`. It is empty in Sony's build.
+- **Sony's Delete doesn't work for homebrew in a folder:** the tile goes, `/data/homebrew/<ID>` stays, and ShadowMount+ had it back on the home screen about a minute later (14.42, 2027-01-02). So for those (`mounted` and `homebrew` in `look.js`) the line opens our own question from Storage, for one app (`bin`).
+  Games and installed packages keep Sony's. Sony's page for deleting several at once (`MENU_ID_APPLICATION_MULTI_DELETE`) would leave the folders too, not handled. An app ShadowMount+ doesn't know gets Sony's Delete the second time.
+- **One of our pages opened from the library:** the library is an app of its own, so after the page closed nothing was selected and no button worked except the home button. Now the library's tile is selected 80 ms after closing (`ashore`, tried on 14.42).
 - "Keep in Home" isn't in that list, it comes from `useKeepInHome`.
 - IDs of the lines start with `MENU_ID_`, see `USELESS` in `look.js` for the ones we remove.
 
@@ -148,6 +154,7 @@ There are three, all different:
 - **Seen on the PS5 (2027-01-01):** `tintColor` works on our own picture, the color changes at once, stays after the menu reloads, and Sony's Settings has it the next time it opens, because that app starts new every time.
 - The pictures come from `menu/make_light.py`. PS5Upload refuses single files over some size between 190 and 270 KB.
 - **Sony's own Settings (NPXS40008) is another app.** Our code there only sets the still picture, 500 ms after the app is in front. **(from ZhiThemes' code)** Doing that while the app starts crashes the menu, and so does putting an `Image` inside its `RCTScenePS`. Works on 14.42, opened twice (2027-01-01).
+- **A game's music** goes through `SceneControl.setSystemBgm({src: ".../snd0.at9", type: "AppSnd0"})`, and Sony itself sends `null` (or `src: null`) for a tile without music, which gives the PS5's own quiet sound. Behind our pages we send `null` and give the song back when they close (tried on 14.42, 2027-01-02).
 - Keep the last picture Sony asked for and give it back when our page closes. `dimBackground: false` on the `Modal`, or everything behind it is much darker.
 - **Fades:** the `Modal` fades in as long as you ask. On closing, the text of our pages was gone after about 100 ms with `hide.duration` 530, while the store page fades the full time. Cause not found. So those pages fade themselves and the window closes after that (`Fade`, `leaving`). A fade needs 80 ms before it starts, or its first part gets lost while the page is drawn.
 - While a page fades out, `sceneFocusable: false` on the `Modal` gives the buttons back to the home screen. Without it a quick press after Circle was lost.
@@ -301,6 +308,8 @@ The engine writes some of our texts over Sony's, where the space is fixed. The b
   - On the PS5 (2027-01-01): choosing ProsperoStore, opening it with the Store button, closing it, and going back to ours. The mounter wasn't stuck after it (it was once). Not tried: keeping the choice after a restart, RecompStore, and a chosen store whose files are gone.
 - **Filters are the `tags` in the list, as the words on the screen.** The code has no list of genres, so a new one doesn't need a new BetterPS5.
 - **A list that opens (`Choices`):** every line has its own `FocusLayerPS` and names its neighbours in `onUpKeyDown` and the others. In the browser version, Down went to a tile behind the list without that.
+  - **Too many filters for the screen (fixed 2027-01-01, seen on 14.42).** From 12 lines on, the list is a `ScrollView` of 10.8 lines: Sony fades its ends, and with 10.5 nothing of the next line was left to see.
+    `scrollTo` does nothing before the list is drawn, so opening on a chosen filter far down showed nothing selected. It scrolls in `onLayout` now.
 - **L1 and R1** change the tab, and on an app's page go through its pictures. The icons for it are only on the full-screen picture.
 - **A text size that isn't in Sony's list (part 7) reloads the home screen.** It happened with 28 in the list. Both test programs now stop on one. The reason is in the system log, not in ours: look for `reportFatalException`.
 - **Sony's icons are pictures of 128x128** (`cxml://ui3/iconid_...`). Drawn much smaller they get rough edges, so `icon()` sets `source.resize` to twice the size on the screen. `check` can't be loaded on 14.42, `done_checked` can.
@@ -317,6 +326,8 @@ The engine writes some of our texts over Sony's, where the space is fixed. The b
 - **Restart the home menu:** the helper writes a file, the starter takes the menu down and doesn't count it as a crash. Back with BetterPS5 in under 45 s. Refused while an app is open.
 - **Restart the store:** the helper ends itself and the starter starts it again within 30 s.
 - **The counter** reads what to show from the file `fps`. With everything on in a game: FPS, Low, CPU, Fan, RAM.
+- **Fan in the counter** is `sceKernelGetCurrentFanDuty` / 1024, the fan's power and not its real speed. On 14.42 (CFI-2116): 131 (12%) on the home screen at 39 °C, 236 (23%) with GTA VI open at 45 °C, and the counter showed the same 23%. Aiming for 45 °C changed nothing while the PS5 was cooler than that. Someone reported 12% with a loud fan (2027-01-02); not seen here, and not yet tried with a hot PS5.
+- **Never load every processor core from a test**: 13 busy threads froze the whole PS5.
 - Sony's icons `ps5`, `home`, `storage` and `system` work on 14.42.
 - After closing a game our Settings page was still open, so the first presses landed there. Look before pressing.
 
