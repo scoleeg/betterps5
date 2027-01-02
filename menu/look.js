@@ -81,6 +81,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
   var homeStyle = null, lit = false, light = null;  // lit: our background is behind the home screen, and its light moves
   var veil = null, paint = null, picture = null, plain = false, play = null, music = null;  // veil: how much of the home screen shows. picture and music: what Sony wants behind it
   var sound = null, hubMargin = null, pageUp = 0, spaces = null, selected = "game", ours = {}, done = {}, user = 0, tile = null, menus = {}, shoulder = {}, shelf = null, opened = null, alone = false, moved = g.__betterps5Tabs || {};  // moved: {"PPSA99361": "games"}
+  var stale = false, installed = null, sorts = {}, within = null, shelfPage = null;  // stale: the libraries still show their old lists. sorts: the sort menu of each open library. within: the page under the tiles you are in. shelfPage: where a library says which tab it is for
 
   var linking = null, sonySettings = null, show = null, redraw = null, known = {}, sonyMedia = {};  // known: every app on the PS5, by ID
   var shop = {step: "looking", apps: []}, usb = {step: "looking"}, watching = 0, care = null, missing = null, anyway = null;  // anyway: the app to start without asking whether its files are there
@@ -316,6 +317,15 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       far = true;
     }
 
+    // From an empty library. Another shop that was chosen opens as an app, and then there is no page to come back from.
+    if (what.shop) {
+      far = !otherShop();
+      store();
+
+      if (far)
+        stack = [{tab: what.shop}];
+    }
+
     // The game page only knows that the files are gone, not that this kind of app can be on a drive.
     if (what.missing && mounted(what.missing))
       show("missing", what.missing);
@@ -446,6 +456,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       if (!highlight || !highlight.betterps5) {
         props.onHighlight = function () {
           tile = tileId(props.children);  // every tile has this layer, you are on this one
+          freshen();
           cameFromAbove(false);
           return highlight && highlight.apply(this, arguments);
         };
@@ -2247,7 +2258,8 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     }[update.why] || "That didn't work. Restart the PS5 and load BetterPS5, then the new version starts by itself.";
 
     if (update.step === "offer") {
-      page.text = name + " is ready. You have version " + update.now + "." + (update.news ? "\n\n" + update.news : "");
+      page.text = name + " is ready. You have version " + update.now + ".";
+      page.news = update.news;
       page.rows = [act("Update", "get"), leave("Later")];
     } else if (update.step === "downloading") {
       page.text = "Downloading " + name + "\n\nYou can close this page, it goes on.";
@@ -3104,6 +3116,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     var buttons = message && page.rows.map(function (row, i) {
       return h(native.Button, {key: row.name, title: row.name, onPress: function () { return name[0] && row.press(); }, style: {width: 384, height: 72, marginLeft: i ? 32 : 0}});
     });
+    var news = page && page.news ? h(native.Text, {style: {alignSelf: "center", marginTop: 32, fontSize: 27, lineHeight: 38, color: "#ffffff"}}, page.news) : null;  // a list, so its lines start below each other
     var bar = !page || page.bar === undefined ? null : h(native.View, {style: {alignSelf: "center", marginTop: 48, width: 880, height: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.16)"}},
       h(native.View, {style: {width: 880 * Math.min(1, page.bar), height: 8, borderRadius: 4, backgroundColor: "#ffffff"}}));
 
@@ -3116,11 +3129,11 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
                                               onSquareKeyDown: key(function () { if (aimed && !aimed.apps) shopAct(aimed); }), style: {width: 1920, height: 1080}}, h(Shop)) : page ? h(native.View, {onBackKeyDown: back, style: {width: 1920, height: 1080}}, h(Fade, {key: at, from: from.current, leaves: !name[0], box: page.box}, page.box ? h(native.View, {style: {width: 1920, height: 1080, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.6)"}},
       h(native.View, {style: {width: 1072, padding: 64, borderRadius: 16, alignItems: "center", backgroundColor: "rgb(17,20,26)"}},
         h(native.Text, {style: {fontSize: 36, color: "#ffffff", marginBottom: 32}}, page.title),
-        h(native.Text, {style: {fontSize: 27, lineHeight: 38, color: "#ffffff", textAlign: "center"}}, page.text), bar,
+        h(native.Text, {style: {fontSize: 27, lineHeight: 38, color: "#ffffff", textAlign: "center"}}, page.text), news, bar,
         h(native.FocusLayerPS, {ref: list, name: "betterps5-rows", key: at, style: {flexDirection: "row", marginTop: 56}}, buttons))) : h(React.Fragment, null,
       h(native.Text, {style: {position: "absolute", left: 96, top: 71, fontSize: 45, color: "#ffffff"}}, page.title),
       message ? h(native.View, {style: {position: "absolute", left: 304, top: 170, width: 1312, height: 696, justifyContent: "center"}},
-        h(native.Text, {style: {fontSize: 30, lineHeight: 42, color: "#ffffff", textAlign: "center"}}, page.text), bar) : null,
+        h(native.Text, {style: {fontSize: 30, lineHeight: 42, color: "#ffffff", textAlign: "center"}}, page.text), news, bar) : null,
       message ? h(native.FocusLayerPS, {ref: list, name: "betterps5-rows", key: at, style: {position: "absolute", left: 976 - 208 * rows, top: 918, flexDirection: "row"}}, buttons) : null,
       page.sides ? h(Sides, {sides: page.sides, press: function (row) {
         var next = name[0] && row.press();
@@ -3169,6 +3182,9 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       props.marginTop = hubMargin;
 
     if (pageUp && "hubUrl" in props && "focusLayerName" in props && props.style) {
+      if (props.isHubFocused || within === props.hubUrl)
+        within = props.isHubFocused ? props.hubUrl : null;
+
       // The library's grid starts too high to fit above the tiles, so it waits below them until you go down to it.
       if (props.isHubFocused || !/^pslibraryhub:/.test(props.hubUrl))
         props.style = [props.style, {top: pageUp}];
@@ -3279,6 +3295,8 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     if (APP === "library" || more)
       return;
 
+    stale = true;
+
     // What the menu hears when an app changes, so it asks for its rows again.
     try {
       native.DeviceEventEmitter.emit("onDatabaseEventVshNMDatabaseEventModule", {name: "OnDbUpdated", data: {
@@ -3293,16 +3311,75 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     g.console.log("[nexHEN] BetterPS5 move " + id + " " + tab);  // the engine reads this line and keeps it in tabs.json
     place(id, tab, more);
     tell(APP === "library" ? "home" : "library", {move: [id, tab]});
+    freshen();
+  }
+
+  // A library keeps its list as long as its tile is selected. The engine reads this line and loads the library app again.
+  // Not while you are in it, that would take it away: after a move in there, home does it when you are back on a tile.
+  function freshen() {
+    if (!stale)
+      return;
+
+    stale = false;
+    g.console.log("[nexHEN] BetterPS5 library");
+  }
+
+  // An open library only asks for its list again when its sort changes, so turn it around and back before anything is drawn.
+  function reshelf(space) {
+    var menu = sorts[space], now = menu && menu.selectedSort && menu.selectedSort.value;
+
+    if (!now)
+      return;
+
+    menu.onSortChange({value: {fieldName: now.fieldName, direction: now.direction === "sort.asc" ? "sort.desc" : "sort.asc"}});
+    sorts[space].onSortChange({value: now});  // not menu: it was drawn again, and the old one still thinks nothing changed
   }
 
   function movable(id) {
     return /^[A-Z]{4}\d{5}$/.test(id) && !/^NPXS/.test(id);
   }
 
+  // Two libraries can be open at once, so what is drawn asks its own page.
+  function shelfSpace() {
+    var page = React && shelfPage && React.useContext(shelfPage);
+
+    return page && page.queryParams ? page.queryParams.space : opened;
+  }
+
+  // Sony's says "Go to PS Store".
+  function emptyShelf(props) {
+    var own = props.noItemsEmptyOptions;
+
+    if (!own || own.locationSceneName !== "games:installed empty")
+      return;
+
+    var space = shelfSpace(), tab = Object.keys(SPACE).filter(function (one) { return SPACE[one] === space; })[0] || "games";
+
+    own = copy(own);
+    own.headerText = "No " + TITLES[tab] + " Installed";
+    own.mainText = "What you install or move to this tab appears here.";
+    own.buttonLabel = "Open the Store";
+    own.onPressMainButton = function () { tell("home", {shop: tab === "homebrew" ? "tools" : tab}); };
+    props.noItemsEmptyOptions = own;
+    ok("empty library");
+  }
+
   // The Game Library builds its menu from finished parts and has no menu inside a menu, so each tab gets its own line.
   function libraryElement(type, props) {
-    if (props.value && props.value.queryParams && props.value.queryParams.space)
-      opened = props.value.queryParams.space;
+    if (props.value && props.value.queryParams) {
+      opened = props.value.queryParams.space || opened;
+      shelfPage = type._context || shelfPage;
+    }
+
+    emptyShelf(props);
+
+    // The Media Library has one too, only no button for it.
+    if (/^installed(_media)?_grid$/.test(props.name) && props.sortFilter)
+      sorts[shelfSpace()] = props.sortFilter;
+
+    // Only with a PSN account: Your Collection and the like have every app of the account, not those of our tab.
+    if (props.navType && props.defaultTab === "installed" && Array.isArray(props.children) && NAMES[shelfSpace()])
+      props.children = props.children.filter(function (one) { return !one || !one.props || one.props.name === "installed"; });
 
     if (props.testID === "Tile" && typeof props.name === "string" && typeof props.onFocus === "function") {
       var name1 = props.name, onFocus = props.onFocus;
@@ -3319,7 +3396,12 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
     if (!Array.isArray(items) || items.some(function (item) { return item && /^betterps5-/.test(item.key); }))
       return;
 
-    var name = function (item) { return String(item && item.key).replace(/-\d+$/, ""); };
+    var name = function (item) { return String(item && item.key).replace(/-\d+$/, ""); }, space = shelfSpace();
+
+    // The sort menu comes by here too.
+    if (!items.some(function (item) { return /^MENU_ID_/.test(name(item)); }))
+      return;
+
     var like = items.filter(function (item) { return item && item.props && "label" in item.props && typeof item.props.onPress === "function"; })[0];
     var kept = items.filter(function (item) { return item && !USELESS.test(name(item)); });
     var isDelete = function (item) { return /^MENU_ID_APPLICATION_(MULTI_)?DELETE$/.test(name(item)); };
@@ -3328,7 +3410,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       return tab !== here;
     }).map(function (tab) {
       return React.createElement(like.type, {
-        key: "betterps5-" + tab, disabled: false, onPress: function () { move(id, tab); },
+        key: "betterps5-" + tab, disabled: false, onPress: function () { move(id, tab); g.setTimeout(function () { reshelf(space); }, 0); },
         label: tab === "hidden" ? "Hide from Home" : (here === "hidden" ? "Show in " : "Move to ") + TITLES[tab]
       });
     });
@@ -3433,6 +3515,10 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
   function row(all, media, space, limit) {
     var inMedia = {}, out;
 
+    var ids = all.map(function (item) { return item.titleId; }).sort().join();
+
+    stale = stale || installed !== null && installed !== ids;
+    installed = ids;
     media.forEach(function (item) { inMedia[item.titleId] = true; });
     sonyMedia = inMedia;
     all.forEach(function (item) { known[item.titleId] = item; });
@@ -3540,6 +3626,16 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
       });
     }
 
+    // Sony's own answer when ours fails. When the PS5 cancelled Sony's question too, because you moved on, nothing went wrong.
+    function orSony(what, result) {
+      return function (e) {
+        return result.then(function (answer) {
+          log(what + " failed: " + e);
+          return answer;
+        });
+      };
+    }
+
     swap(db, "createAdapter", function (original) {
       return function () {
         var made = original.apply(this, arguments);
@@ -3572,10 +3668,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
           out.items = both[1].slice(from || 0, limit === undefined ? undefined : (from || 0) + limit);
           return out;
-        }).then(null, function (e) {
-          log("library failed: " + e);
-          return result;
-        });
+        }).then(null, orSony("library", result));
       };
     });
     // The number above the list comes from a second question.
@@ -3591,10 +3684,7 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
 
           out.totalCount = both[1].length;
           return out;
-        }).then(null, function (e) {
-          log("library count failed: " + e);
-          return result;
-        });
+        }).then(null, orSony("library count", result));
       };
     });
   }
@@ -3657,7 +3747,10 @@ darkxex's catalogue (github.com/darkxex/ps5-homebrew-catalog). GPL version 3 or 
         // An app that wasn't started from its own tile comes first, and the row goes there. Without this the name stays that of the tile you were on.
         var has = function (list, id) { return list.some(function (tile) { return tile.id === id; }); };
 
-        if (seen[0] && before[0] && seen[0].id !== before[0].id && has(seen, before[0].id) && has(before, args.selectedExperienceId)) {
+        // In a library a new first one was shown again or just installed, and going there would take you out.
+        var stay = seen[0] && !has(before, seen[0].id) && /^pslibraryhub:/.test(within);
+
+        if (seen[0] && before[0] && seen[0].id !== before[0].id && has(seen, before[0].id) && has(before, args.selectedExperienceId) && !stay) {
           ok("last used");
           return seen[0].id;
         }

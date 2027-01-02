@@ -268,15 +268,16 @@ index 3c54692..ce35dae 100644
  extern const char _binary_names_js_start[];
  extern const char _binary_names_js_end[];
  extern const char _binary_play_time_js_start[];
-@@ -75,6 +79,7 @@ constexpr char kFoldersSync[] = "[nexHEN] folders sync ";
+@@ -75,6 +79,8 @@ constexpr char kFoldersSync[] = "[nexHEN] folders sync ";
  constexpr char kFoldersSort[] = "[nexHEN] folders sort ";
  constexpr char kFoldersSpaces[] = "[nexHEN] folders spaces ";
  constexpr char kFoldersClose[] = "[nexHEN] folders close game";
 +constexpr char kMove[] = "[nexHEN] BetterPS5 move ";
++constexpr char kLibrary[] = "[nexHEN] BetterPS5 library";  // it keeps its list until it is loaded again
  constexpr char kUnload[] = "[nexHEN] home unload";
  constexpr char kSearchPoll[] = "[nexHEN] folders search poll ";
  constexpr char kSearchOpen[] = "[nexHEN] folders search ";
-@@ -313,74 +318,72 @@ std::string play_time_data() {
+@@ -313,74 +318,69 @@ std::string play_time_data() {
  }
  
  void run_script_detour(MonoObject *executor, MonoObject *bundle) {
@@ -393,18 +394,20 @@ index 3c54692..ce35dae 100644
 -  if (run_script(executor, app, "Home folders", script.c_str(),
 -                 "nexhen://home_folders.js"))
 -    home_folders_synced(version);
-+  // An open library keeps its list, and "Show system tools" adds apps to it.
-+  if (move.starts_with("tools"))
-+    queue_app_reload(LIBRARY_TITLE_ID);
  }
  
  void sync_folders(const std::string &args) {
-@@ -541,6 +544,11 @@ void console_log_detour(MonoString *message, int level, void *error,
+@@ -541,6 +544,16 @@ void console_log_detour(MonoString *message, int level, void *error,
          return;
        }
  
 +      if (text.starts_with(kMove)) {
 +        save_move(text.substr(sizeof(kMove) - 1));
++        return;
++      }
++
++      if (text == kLibrary) {
++        queue_app_reload(LIBRARY_TITLE_ID);
 +        return;
 +      }
 +
